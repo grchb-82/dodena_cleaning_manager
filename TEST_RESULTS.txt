@@ -40,6 +40,23 @@ test_monitor_resolves_and_preserves_new_request (test_dreame_capabilities.MapAnd
 test_monitor_storage_failure_keeps_batch (test_dreame_capabilities.MapAndMonitorTests.test_monitor_storage_failure_keeps_batch) ... ok
 test_only_active_floor_sent (test_dreame_capabilities.MapAndMonitorTests.test_only_active_floor_sent) ... ok
 test_restart_disables_unobserved_automatic_resolution (test_dreame_capabilities.MapAndMonitorTests.test_restart_disables_unobserved_automatic_resolution) ... ok
+test_add_shows_zero_initial_value (test_interval_configuration.IntervalDialogTests.test_add_shows_zero_initial_value) ... ok
+test_area_import_interval (test_interval_configuration.IntervalDialogTests.test_area_import_interval) ... ok
+test_direct_discovery_can_set_interval (test_interval_configuration.IntervalDialogTests.test_direct_discovery_can_set_interval) ... ok
+test_discovery_blank_keeps_existing_interval (test_interval_configuration.IntervalDialogTests.test_discovery_blank_keeps_existing_interval) ... ok
+test_edit_can_disable_interval (test_interval_configuration.IntervalDialogTests.test_edit_can_disable_interval) ... ok
+test_edit_persists_interval_with_unchanged_mapping (test_interval_configuration.IntervalDialogTests.test_edit_persists_interval_with_unchanged_mapping) ... ok
+test_edit_shows_live_interval_not_previous_option (test_interval_configuration.IntervalDialogTests.test_edit_shows_live_interval_not_previous_option) ... ok
+test_invalid_interval_rejected_in_discovery (test_interval_configuration.IntervalDialogTests.test_invalid_interval_rejected_in_discovery) ... ok
+test_invalid_interval_rejected_in_edit (test_interval_configuration.IntervalDialogTests.test_invalid_interval_rejected_in_edit) ... ok
+test_new_room_interval_survives_map_selection (test_interval_configuration.IntervalDialogTests.test_new_room_interval_survives_map_selection) ... ok
+test_unchanged_interval_does_not_create_new_token (test_interval_configuration.IntervalDialogTests.test_unchanged_interval_does_not_create_new_token) ... ok
+test_failed_storage_does_not_consume_update (test_interval_configuration.IntervalStorageTests.test_failed_storage_does_not_consume_update) ... ok
+test_interval_applied_to_due_check_at_regular_slot (test_interval_configuration.IntervalStorageTests.test_interval_applied_to_due_check_at_regular_slot) ... ok
+test_invalid_update_rejected_before_commit (test_interval_configuration.IntervalStorageTests.test_invalid_update_rejected_before_commit) ... ok
+test_new_room_initial_interval_is_persistent (test_interval_configuration.IntervalStorageTests.test_new_room_initial_interval_is_persistent) ... ok
+test_options_change_applies_once_and_number_stays_authoritative (test_interval_configuration.IntervalStorageTests.test_options_change_applies_once_and_number_stays_authoritative) ... ok
+test_zero_disables_due_but_preserves_pending (test_interval_configuration.IntervalStorageTests.test_zero_disables_due_but_preserves_pending) ... ok
 test_busy_and_stale_resolution_refused (test_manager.ManagerTests.test_busy_and_stale_resolution_refused) ... ok
 test_busy_or_unavailable_keeps_pending (test_manager.ManagerTests.test_busy_or_unavailable_keeps_pending) ... ok
 test_concurrent_ticks_send_once (test_manager.ManagerTests.test_concurrent_ticks_send_once) ... ok
@@ -133,6 +150,6 @@ test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_publis
 test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... ok
 
 ----------------------------------------------------------------------
-Ran 133 tests in 0.454s
+Ran 150 tests in 0.504s
 
 OK

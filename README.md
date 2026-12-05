@@ -1,6 +1,6 @@
 # DODENA Cleaning Manager
 
-Version **0.1.5 – Kartenbezogene Zuordnung und Dreame-Rückmeldung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.6 – Reinigungsintervalle in der Raumkonfiguration (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Branding
 
@@ -12,6 +12,10 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
+### Update von 0.1.5
+
+Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen, Dateien ersetzen und Home Assistant neu starten. Die Integration nicht löschen. Bereits gespeicherte Intervalle werden unverändert übernommen. Die neuen Eingabefelder lesen den aktuellen Wert aus dem persistenten Auftragsspeicher; keine zusätzliche Number-Entität und kein manuelles Anlegen von Helfern. Speichern der Raumkonfiguration lädt die Integration wie bisher neu; aktive Reinigungen sollten deshalb vorher abgeschlossen sein.
+
 ### Update von 0.1.4
 
 Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateien einschließlich `brand/` ersetzen und Home Assistant neu starten; Integration nicht löschen. Bestehende Entitäts-IDs, Reinigungsintervalle, Roboterzuordnungen und Sammelregeln bleiben erhalten. Neue optionale Felder werden rückwärtskompatibel gelesen. **Wichtig:** Bestehende manuelle Zuordnungen ohne Karten-ID werden bei Robotern mit numerischen Kartendaten nicht mehr ausgeführt. Vor dem Einschalten des Versands jeden solchen Raum über „Dreame-Raum erkennen“ (bestehenden Raum auswählen) oder „Raum bearbeiten“ auf die korrekte Karte und das korrekte Segment binden. Keine automatische Ableitung aus der gerade aktiven Karte. Zeitstempel und wartende Aufträge bleiben erhalten. Nach Prüfung des Updates den Versand wieder aktivieren.
@@ -22,7 +26,7 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA Cleaning Manager.
 3. Neue Installationen beginnen ohne Beispielräume. Über Konfigurieren Räume hinzufügen, HA-Bereiche übernehmen oder Dreame-Segmente auswählen. Pro Raum Hauptroboter und Segment-ID zuordnen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
 4. **Bei Robotern mit numerischen Karteninformationen muss die Karten-ID ausdrücklich zugeordnet sein.** Der Versand erfolgt nur auf der aktiven, bestätigten Karte. Ohne Karteninformationen ist eine manuelle Zuordnung für ältere Geräte möglich. Keine automatische Kartenumschaltung; Matter wird noch nicht unterstützt.
-5. Unter den Raumgeräten die Reinigungsintervalle (0–720 h, 0 deaktiviert) setzen und bei Bedarf Aufträge anfordern. Anfangs sind Intervalle und Sammelversand deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
+5. Reinigungsintervalle (0–720 h, 0 deaktiviert) direkt beim Anlegen oder Bearbeiten von Räumen oder über den Number-Regler am Raumgerät setzen und bei Bedarf Aufträge anfordern. Neue Räume ohne angegebenes Intervall und der Sammelversand sind standardmäßig deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
 
 ## Verhalten
 
@@ -49,6 +53,14 @@ Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfiguriere
 Konfigurationsänderungen sind mit dem Sammelversand und Auftragsanforderungen synchronisiert. Die Laufzeitinstanz wird vor dem Anwenden geänderter Optionen bis zum automatischen Reload gesperrt. Falls HA die Optionen nicht übernimmt oder der Reload scheitert, Integration manuell neu laden. Falls ein externer Eingriff einen Raum mit offenen Aufträgen aus der Konfiguration entfernt, wird beim Laden sicherheitshalber abgebrochen, statt den Auftrag zu verwerfen; alte Konfiguration aus Backup wiederherstellen. Kein automatischer Nachholstart außerhalb XX:30.
 
 Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/core/entities/registry/ ; https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
+
+## Reinigungsintervalle in der Raumkonfiguration (0.1.6)
+
+- **Raum hinzufügen / Raum bearbeiten:** Eingabefeld „Reinigungsintervall (h, 0 = aus)“. Bei bestehenden Räumen wird der aktuelle gespeicherte Wert vorgeschlagen, bei neuen Räumen 0. Zulässig sind ganze Stunden von 0 bis 720.
+- **HA-Bereich übernehmen:** Intervall direkt beim Anlegen setzen (Standard 0).
+- **Dreame-Raum erkennen:** optionales Intervall bei der Segmentauswahl; leer bedeutet bestehendes Intervall unverändert lassen bzw. bei neuem Raum 0. Beim mehrstufigen Anlegen/Bearbeiten bleibt der zuvor eingegebene Wert im Entwurf erhalten, bis die Zuordnung bestätigt wird.
+- Der vorhandene Number-Regler bleibt dieselbe Entität. Die Konfigurationsänderung wird beim erfolgreichen Reload einmalig im persistenten Speicher angewendet. Spätere Änderungen am Number-Regler werden durch einen Neustart nicht überschrieben. Ohne explizite Intervalländerung wird kein neuer Aktualisierungseintrag erzeugt.
+- 0 deaktiviert nur die automatische Fälligkeit, nicht bereits wartende Aufträge. Eine Änderung löst keinen sofortigen Roboterstart aus. Die Auftragsprüfung bleibt XX:30; Sammeloptimierung, Kartenprüfung und manuelle Anforderungen bleiben unverändert.
 
 ## Dreame-Rückmeldung und Fähigkeiten (0.1.5)
 

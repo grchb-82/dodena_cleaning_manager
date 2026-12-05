@@ -38,7 +38,8 @@
           "segment": "Segment-ID (0 = Auswahl aus Karte oder nicht zugeordnet)",
           "area": "Fläche (m², 0 = unbekannt)",
           "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
-          "area_id": "Home-Assistant-Bereich"
+          "area_id": "Home-Assistant-Bereich",
+          "interval_hours": "Reinigungsintervall (h, 0 = aus)"
         }
       },
       "room": {
@@ -49,7 +50,8 @@
           "segment": "Segment-ID (0 = Auswahl aus Karte oder nicht zugeordnet)",
           "area": "Fläche (m², 0 = unbekannt)",
           "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
-          "area_id": "Home-Assistant-Bereich"
+          "area_id": "Home-Assistant-Bereich",
+          "interval_hours": "Reinigungsintervall (h, 0 = aus)"
         }
       },
       "batch_robot": {
@@ -105,14 +107,16 @@
         "data": {
           "segment": "Segment",
           "name": "Optionaler Raumname",
-          "room": "Vorhandenen Raum zuordnen (optional)"
+          "room": "Vorhandenen Raum zuordnen (optional)",
+          "interval_hours": "Reinigungsintervall (h, 0 = aus; leer = unverändert bzw. 0 bei neuem Raum)"
         }
       },
       "import_area": {
         "title": "Bereich übernehmen",
         "description": "Erstellt einen Raum ohne Roboterzuordnung.",
         "data": {
-          "area_id": "Home-Assistant-Bereich"
+          "area_id": "Home-Assistant-Bereich",
+          "interval_hours": "Reinigungsintervall (h, 0 = aus)"
         }
       },
       "discover_map": {

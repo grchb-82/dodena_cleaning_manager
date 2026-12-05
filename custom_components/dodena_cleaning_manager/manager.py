@@ -43,6 +43,10 @@ class Manager:
         if any(not room_config.can_remove(next_state, key) for key in orphaned):
             raise HomeAssistantError('Removed room still has unresolved work')
         model.ensure_rooms(next_state, self.rooms)
+        try:
+            room_config.apply_interval_updates(next_state, self.rooms)
+        except ValueError as exc:
+            raise HomeAssistantError("Invalid configured cleaning interval") from exc
         for batch in next_state['active'].values():
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'

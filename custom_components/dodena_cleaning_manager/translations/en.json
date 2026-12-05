@@ -38,7 +38,8 @@
           "segment": "Segment ID (0 = choose from map or unassigned)",
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
-          "area_id": "Home Assistant area"
+          "area_id": "Home Assistant area",
+          "interval_hours": "Cleaning interval (h, 0 = off)"
         }
       },
       "room": {
@@ -49,7 +50,8 @@
           "segment": "Segment ID (0 = choose from map or unassigned)",
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
-          "area_id": "Home Assistant area"
+          "area_id": "Home Assistant area",
+          "interval_hours": "Cleaning interval (h, 0 = off)"
         }
       },
       "batch_robot": {
@@ -105,14 +107,16 @@
         "data": {
           "segment": "Segment",
           "name": "Optional room name",
-          "room": "Assign existing room (optional)"
+          "room": "Assign existing room (optional)",
+          "interval_hours": "Cleaning interval (h, 0 = off; blank = unchanged or 0 for a new room)"
         }
       },
       "import_area": {
         "title": "Import area",
         "description": "Creates a room without a robot assignment.",
         "data": {
-          "area_id": "Home Assistant area"
+          "area_id": "Home Assistant area",
+          "interval_hours": "Cleaning interval (h, 0 = off)"
         }
       },
       "discover_map": {

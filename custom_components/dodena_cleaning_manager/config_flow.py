@@ -86,6 +86,11 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), current if user_input is None else user_input),
             errors=errors)
 
+    def current_interval(self, key):
+        """Read the same persistent value used by the room Number entity."""
+        runtime = getattr(self.config_entry, 'runtime_data', None)
+        return getattr(runtime, 'state', {}).get('rooms', {}).get(key, {}).get('interval', 0)
+
     async def async_step_import_area(self, user_input=None):
         """Create an unassigned logical room using an existing HA area."""
         errors = {}
@@ -102,11 +107,15 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 else:
                     rooms[key] = {'name': area.name, 'area_id': area.id, 'vacuum': '', 'segment': 0}
                     try:
+                        room_config.stage_interval(rooms[key], user_input.get('interval_hours', 0), 0)
                         return await self.save_options(rooms)
+                    except ValueError:
+                        errors['base'] = 'invalid_number'
                     except HomeAssistantError:
                         errors['base'] = 'configuration_busy'
         return self.async_show_form(step_id='import_area', errors=errors, data_schema=vol.Schema({
-            vol.Required('area_id'): selector.AreaSelector()}))
+            vol.Required('area_id'): selector.AreaSelector(),
+            vol.Optional('interval_hours', default=0): number_selector(0, 720)}))
 
     async def async_step_add(self, user_input=None):
         return await self.room_form('add', None, user_input)
@@ -329,10 +338,16 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                     rooms[key].pop('map_id', None)
                     if map_id is not None:
                         rooms[key]['map_id'] = map_id
+                    if not self.discovery_draft and 'interval_hours' in user_input:
+                        try:
+                            room_config.stage_interval(rooms[key], user_input['interval_hours'],
+                                                       self.current_interval(existing))
+                        except ValueError:
+                            errors['interval_hours'] = 'invalid_number'
                     if (any(item['vacuum'] == robot for item in rooms[key].get('alternatives', []))
                             or room_config.conflicts(rooms)):
                         errors['base'] = 'duplicate_segment'
-                    else:
+                    elif not errors:
                         try:
                             return await self.save_options(rooms)
                         except HomeAssistantError:
@@ -353,6 +368,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 suggested['segment'] = str(previous_segment)
         else:
             schema[vol.Optional('name')] = str
+            schema[vol.Optional('interval_hours')] = number_selector(0, 720)
+            if user_input is not None and 'interval_hours' in user_input:
+                suggested['interval_hours'] = user_input['interval_hours']
             if self.rooms:
                 schema[vol.Optional('room')] = self.room_selector()
         return self.async_show_form(step_id='discover_room', errors=errors,
@@ -378,6 +396,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 segment = integer(user_input['segment'], 0, 255)
                 area = integer(user_input['area'], 0, 10000)
                 max_wait = integer(user_input['max_wait_hours'], 0, 720)
+                interval = integer(user_input.get('interval_hours', self.current_interval(key)), 0, 720)
             except ValueError:
                 errors['base'] = 'invalid_number'
                 segment = 0
@@ -399,6 +418,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             else:
                 new = {**old, 'name': name, 'vacuum': robot, 'segment': segment,
                        'area': area, 'max_wait_hours': max_wait}
+                room_config.stage_interval(new, interval, self.current_interval(key))
                 area_id = user_input.get('area_id') or ''
                 if area_id and not areas.async_get_area(area_id):
                     errors['area_id'] = 'invalid_area'
@@ -430,9 +450,10 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Optional('area_id'): selector.AreaSelector(),
             vol.Optional('vacuum'): selector.EntitySelector(selector.EntitySelectorConfig(domain='vacuum')),
             vol.Required('segment', default=old.get('segment', 0)): number_selector(0, 255),
+            vol.Required('interval_hours', default=self.current_interval(key)): number_selector(0, 720),
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
             vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720)})
-        suggested = {'area': 0, 'max_wait_hours': 0, **old}
+        suggested = {'area': 0, 'max_wait_hours': 0, **old, 'interval_hours': self.current_interval(key)}
         suggested.update(user_input or {})
         if not suggested.get('area_id'):
             suggested.pop('area_id', None)

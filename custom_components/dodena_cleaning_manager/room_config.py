@@ -1,6 +1,7 @@
 """Pure room mapping and lifecycle helpers; no HA imports."""
 from itertools import combinations
 from copy import deepcopy
+from uuid import uuid4
 from . import model
 from .optimizer import integer
 
@@ -94,3 +95,28 @@ def map_identity(attributes):
     """Use a numeric stable map ID when exposed, without requiring newer firmware."""
     value = attributes.get('selected_map_id')
     return value if type(value) is int else None
+
+
+def stage_interval(config, hours, current):
+    """Record an explicit change for the next successful options reload.
+
+    The live interval remains in the queue store, not in the options. A token
+    makes an options update idempotent, including after a later Number edit.
+    """
+    hours = integer(hours, 0, 720)
+    if hours != current:
+        config['interval_update'] = {'id': uuid4().hex, 'hours': hours}
+
+
+def apply_interval_updates(state, rooms):
+    """Apply each configuration update once, in the same commit as room setup."""
+    for key, config in rooms.items():
+        if 'interval_update' not in config:
+            continue
+        update = config['interval_update']
+        if not isinstance(update, dict) or not isinstance(update.get('id'), str) or not update['id']:
+            raise ValueError('Invalid interval update')
+        hours = integer(update.get('hours'), 0, 720)
+        room = state['rooms'][key]
+        if room.get('interval_update_id') != update['id']:
+            room.update(interval=hours, interval_update_id=update['id'])

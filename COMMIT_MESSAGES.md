@@ -1,37 +1,38 @@
-# Commit messages — v0.1.5
+# Commit messages — v0.1.6
 
-## Combined upload (recommended for GitHub web UI)
+## Combined GitHub upload
 
 **Title**
 
 ```text
-v0.1.5 – Map-aware Dreame Discovery and Cleaning Feedback
+v0.1.6 – Restore Room Cleaning Interval Configuration
 ```
 
 **Extended description**
 
 ```text
-- Fix unsafe segment-only mappings on robots exposing numeric map identities.
-- Scope duplicate checks to robot, map and segment; preserve existing room IDs.
-- Add guided map and segment selection for primary and fallback assignments.
-- Add read-only capability, station and shortcut room-profile discovery.
-- Correlate fresh cleaning history, counter and observed segment evidence.
-- Requeue explicitly failed rooms only when the complete batch outcome is known.
-- Keep ambiguous and interrupted observations available for manual review.
-- Preserve hourly XX:30 dispatch, resource-aware batching and approved branding.
-- Add regression tests for multi-map safety, result correlation, registry isolation and configuration flows.
-- Update documentation, English release notes and quality report.
+- Restore the cleaning interval field in room creation and editing dialogs.
+- Support interval entry during HA area import and direct Dreame room discovery.
+- Prefill existing intervals from the persistent runtime state.
+- Apply explicit configuration changes once after reload to prevent stale values from overriding subsequent Number edits.
+- Validate whole-hour intervals from 0 to 720 and preserve existing pending requests.
+- Preserve existing mappings, entity IDs, branding, completion logic and XX:30 batch scheduling.
+- Add regression coverage for dialog input, reloads, storage failures and invalid values.
+- Update German and English translations, documentation and release notes.
 
-Experimental release. Live Home Assistant and physical Dreame validation are pending.
-Existing map-less assignments on map-aware robots require explicit remapping.
+Experimental release. Live Home Assistant GUI and physical robot testing remain pending.
 ```
 
-## Optional separate commits
+## Suggested individual commits
 
 ```text
-fix: validate numeric map identity before segment dispatch
-feat: add map-aware primary and fallback discovery
-feat: expose read-only Dreame capabilities and correlate cleaning results
-test: cover map safety, completion evidence and registry isolation
-docs: document migration and experimental v0.1.5 release
+fix: restore persistent room interval configuration in options flows
+```
+
+```text
+test: cover interval input, idempotent reload and storage failures
+```
+
+```text
+docs: document room interval configuration and v0.1.6 upgrade
 ```

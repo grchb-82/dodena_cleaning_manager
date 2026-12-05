@@ -1,29 +1,22 @@
-# v0.1.5 — Map-aware Dreame Discovery and Cleaning Feedback
+# v0.1.6 — Restore Room Cleaning Interval Configuration
 
 Experimental release for Home Assistant 2026.10 or later (minimum target, not a live runtime compatibility guarantee).
 
-## Fixes
+## Fixes and improvements
 
-- Prevent dispatch of legacy, map-less assignments when the robot exposes numeric map metadata. Identical segment numbers on different confirmed maps are no longer treated as duplicates. Ambiguous map catalogues are rejected.
-- Revalidate the map and available pre-dispatch history baseline after durable reservation. Keep queued requests if validation fails before the service call.
-- Avoid applying stale multi-step room edit or fallback drafts after the room configuration changes.
-
-## New features
-
-- Select a robot, saved map and room using guided options forms; inactive maps can be configured without switching the robot's map. Name-based suggestions require explicit confirmation.
-- Read-only capability sensor with map catalogue, room shortcut profiles and available station/cleaning settings. Zone coordinates are excluded; no settings or shortcuts are applied.
-- Conservative automatic reconciliation using a persisted history/counter baseline, observed matching active segment set, per-segment success/failure evidence, and a fresh matching room-cleaning history record. Explicitly blocked or skipped segments override positive observations. New requests and original retry age remain preserved.
-- Show eligible map assignments in the queue and evidence in active batch attributes.
+- Restore the room cleaning interval field when creating or editing a room.
+- Allow interval entry during HA area import and direct Dreame room discovery. Leaving the optional discovery field blank preserves the existing interval, or defaults to disabled for a new room.
+- Display the current persisted interval rather than an old configuration value. Accept whole hours from 0 to 720, with 0 disabling automatic due checks.
+- Apply explicit options changes exactly once after a successful reload. The existing Number entity remains authoritative for later changes; restarts do not reapply stale options.
+- Preserve pending requests, room IDs, map assignments, existing entity IDs, branding and resource-aware batch scheduling at XX:30.
+- Add regression tests for multi-step configuration, validation, persistence, failed writes and subsequent Number edits.
 
 ## Upgrade
 
-Back up Home Assistant, disable automatic dispatch, resolve active batches and replace the integration files. Do not remove the integration. On map-aware robots, explicitly bind any old map-less rooms to a map and segment using **Discover Dreame room** or **Edit room** before re-enabling dispatch. Existing room IDs, intervals, queued requests and branding remain unchanged. No automatic floor changes.
+Back up Home Assistant, disable automatic dispatch, resolve active batches and replace the integration files. Do not remove the integration. No manual migration of existing intervals is required. After reload, check the room configuration and re-enable dispatch. Editing options reloads the integration as before; avoid doing so during active cleaning because existing completion correlation is invalidated on reload.
 
 ## Limitations
 
-- No live HA or physical multi-robot validation yet. An idle diagnostic is insufficient to confirm live segment telemetry; missing or ambiguous observations require manual resolution. Restarts invalidate correlation for active batches to avoid false confirmations.
-- No guaranteed external task identifier: concurrent external cleaning requests are not supported for automatic correlation. Do not start another cleaning during the controlled test.
-- No automatic application of shortcut profiles, mixed cleaning modes, separate vacuum/mop intervals, automatic area extraction, room occupancy logic or Matter support in this release. Native Dreame cleaning and washing settings remain authoritative.
-- Water savings have not been measured. The existing XX:30 dispatch and batch optimization rules are unchanged.
+This update does not add separate vacuum/mop intervals or alter the robot's cleaning settings. Interval 0 does not cancel already queued jobs. Automatic completion still requires sufficient correlated evidence; physical robot and live HA GUI tests remain pending. No new dependencies or external access are introduced.
 
-See `QUALITY_REPORT.md` and `TEST_RESULTS.txt` for local verification and test limitations.
+See `QUALITY_REPORT.md` and `TEST_RESULTS.txt` for local verification.
