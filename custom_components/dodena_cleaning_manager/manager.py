@@ -1,7 +1,9 @@
 """Persistent coordinator and conservative dispatch."""
 import asyncio
 from copy import deepcopy
+from datetime import datetime, timezone
 import logging
+from homeassistant.core import CoreState
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
@@ -21,7 +23,7 @@ def utcnow():
 class Manager:
     def __init__(self, hass, entry, rooms):
         self.hass, self.entry, self.rooms = hass, entry, rooms
-        self.store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}')
+        self.store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}', atomic_writes=True)
         self.lock = asyncio.Lock()
         self.signal = f'{DOMAIN}_{entry.entry_id}'
         self.state = model.new_state()
@@ -40,7 +42,15 @@ class Manager:
         await self.commit(next_state)
 
     async def commit(self, state):
+        # Store can log a write failure without propagating it. Read back before
+        # publishing a mutation or issuing a physical command. During shutdown
+        # Store may defer writes, so a successful return alone is insufficient.
+        if self.hass.state is CoreState.stopping:
+            raise HomeAssistantError('Home Assistant is stopping')
         await self.store.async_save(state)
+        verified = await self.store.async_load()
+        if self.hass.state is CoreState.stopping or verified != state:
+            raise HomeAssistantError('Cleaning Manager storage write not verified')
         self.state = state
         async_dispatcher_send(self.hass, self.signal)
 
@@ -75,7 +85,9 @@ class Manager:
         await self.mutate(lambda state: model.cancel(state, key, utcnow()))
 
     async def interval(self, key, hours):
-        if key not in self.rooms or not 0 <= hours <= 720 or int(hours) != hours:
+        if (key not in self.rooms or isinstance(hours, bool)
+                or not isinstance(hours, (int, float))
+                or not 0 <= hours <= 720 or int(hours) != hours):
             raise HomeAssistantError('Invalid room or interval')
         await self.mutate(lambda state: state['rooms'][key].update(interval=int(hours)))
 
@@ -96,29 +108,54 @@ class Manager:
                 raise HomeAssistantError(str(exc)) from exc
             await self.commit(state)
 
+    @staticmethod
+    def window_is_open(slot):
+        """Use an absolute minute to distinguish repeated DST hours."""
+        return dt_util.utcnow().replace(second=0, microsecond=0) == slot
+
+    def configuration_is_current(self):
+        """Avoid dispatching stale mappings during an options-flow reload."""
+        return self.rooms == self.entry.options.get('rooms', self.entry.data['rooms'])
+
     async def tick(self, now):
         # One persisted dispatch window; no catch-up on restart and no manual bypass.
         async with self.lock:
-            if self.closing:
+            slot = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
+            if self.closing or now.minute != 30 or not self.window_is_open(slot):
                 return
-            slot = now.isoformat(timespec='minutes')
-            if self.state['last_slot'] == slot:
+            last_slot = self.state['last_slot']
+            if last_slot and datetime.fromisoformat(last_slot) >= slot:
                 return
             state = deepcopy(self.state)
-            state['last_slot'] = slot
+            state['last_slot'] = now.isoformat(timespec='minutes')
             model.collect_due(state, self.rooms, utcnow())
             await self.commit(state)
             if not self.state['enabled']:
                 return
             for robot, keys in model.groups(self.state, self.rooms).items():
+                if (self.closing or not self.window_is_open(slot)
+                        or not self.configuration_is_current()):
+                    break
                 if not self.adapter.ready(robot):
                     continue
-                if len({self.rooms[k]['segment'] for k in keys}) != len(keys):
+                mapped_segments = [room['segment'] for room in self.rooms.values()
+                                   if room['vacuum'] == robot]
+                if len(set(mapped_segments)) != len(mapped_segments):
                     _LOGGER.error('Duplicate segment mapping for %s; skipping', robot)
                     continue
                 state = deepcopy(self.state)
                 batch = model.reserve(state, self.rooms, robot, keys, utcnow())
                 await self.commit(state)  # Durable before external side effect.
+                # Saving yields control; the device may have started elsewhere.
+                # No command was attempted yet, so restoring the jobs is safe.
+                if (self.closing or not self.window_is_open(slot)
+                        or not self.configuration_is_current()
+                        or self.hass.state is CoreState.stopping
+                        or not self.adapter.ready(robot)):
+                    state = deepcopy(self.state)
+                    model.resolve(state, robot, batch['id'], [], utcnow())
+                    await self.commit(state)
+                    continue
                 try:
                     async with asyncio.timeout(30):
                         await self.adapter.send(robot, [job['segment'] for job in batch['jobs'].values()])

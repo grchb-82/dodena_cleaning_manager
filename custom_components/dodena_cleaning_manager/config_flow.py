@@ -6,6 +6,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector, entity_registry as er
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME, DEFAULT_ROOMS
+from .model import in_flight
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -44,6 +45,12 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     async def async_step_room(self, user_input=None):
         return await self.room_form('room', self.key, user_input)
 
+    def mapping_is_locked(self, key):
+        """An active job must keep its original robot and segment."""
+        if self.config_entry.state is not config_entries.ConfigEntryState.LOADED:
+            return True
+        return in_flight(self.config_entry.runtime_data.state, key)
+
     async def room_form(self, step, key, user_input):
         rooms = self.rooms
         old = rooms.get(key, {})
@@ -61,6 +68,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 errors['base'] = 'mapping_pair'
             elif robot and (not entity or entity.platform != 'dreame_vacuum'):
                 errors['vacuum'] = 'not_dreame'
+            elif (key and (robot, segment) != (old['vacuum'], old['segment'])
+                  and self.mapping_is_locked(key)):
+                errors['base'] = 'active_mapping'
             elif robot and any(k != key and v['vacuum'] == robot and v['segment'] == segment for k, v in rooms.items()):
                 errors['segment'] = 'duplicate_segment'
             else:

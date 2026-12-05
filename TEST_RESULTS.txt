@@ -1,0 +1,38 @@
+test_busy_and_stale_resolution_refused (test_manager.ManagerTests.test_busy_and_stale_resolution_refused) ... ok
+test_busy_or_unavailable_keeps_pending (test_manager.ManagerTests.test_busy_or_unavailable_keeps_pending) ... ok
+test_concurrent_ticks_send_once (test_manager.ManagerTests.test_concurrent_ticks_send_once) ... ok
+test_disabled_still_collects_due (test_manager.ManagerTests.test_disabled_still_collects_due) ... ok
+test_dispatch_error_is_uncertain_not_retried (test_manager.ManagerTests.test_dispatch_error_is_uncertain_not_retried) ... ok
+test_duplicate_mapping_even_if_other_room_not_due (test_manager.ManagerTests.test_duplicate_mapping_even_if_other_room_not_due) ... ok
+test_expired_window_during_reservation (test_manager.ManagerTests.test_expired_window_during_reservation) ... ok
+test_failed_status_write_keeps_durable_reservation (test_manager.ManagerTests.test_failed_status_write_keeps_durable_reservation) ... ok
+test_followup_after_dispatch_and_resolution (test_manager.ManagerTests.test_followup_after_dispatch_and_resolution) ... ok
+test_invalid_intervals_rejected (test_manager.ManagerTests.test_invalid_intervals_rejected) ... ok
+test_mapping_changed_before_dispatch (test_manager.ManagerTests.test_mapping_changed_before_dispatch) ... ok
+test_one_call_per_robot_and_persist_before_send (test_manager.ManagerTests.test_one_call_per_robot_and_persist_before_send) ... ok
+test_repeated_dst_hour (test_manager.ManagerTests.test_repeated_dst_hour) ... ok
+test_restart_recovers_dispatching_without_resend (test_manager.ManagerTests.test_restart_recovers_dispatching_without_resend) ... ok
+test_robot_becomes_busy_during_reservation (test_manager.ManagerTests.test_robot_becomes_busy_during_reservation) ... ok
+test_shutdown_refuses_write_and_dispatch (test_manager.ManagerTests.test_shutdown_refuses_write_and_dispatch) ... ok
+test_silent_store_failure_before_reservation (test_manager.ManagerTests.test_silent_store_failure_before_reservation) ... ok
+test_silent_store_failure_on_reservation (test_manager.ManagerTests.test_silent_store_failure_on_reservation) ... ok
+test_unload_stops_new_mutations (test_manager.ManagerTests.test_unload_stops_new_mutations) ... ok
+test_wrong_minute_and_delayed_callback (test_manager.ManagerTests.test_wrong_minute_and_delayed_callback) ... ok
+test_active_blocks_robot (test_model.ModelTests.test_active_blocks_robot) ... ok
+test_active_room_no_automatic_followup (test_model.ModelTests.test_active_room_no_automatic_followup) ... ok
+test_cancel_does_not_fake_success (test_model.ModelTests.test_cancel_does_not_fake_success) ... ok
+test_default_disabled (test_model.ModelTests.test_default_disabled) ... ok
+test_duplicate_requests (test_model.ModelTests.test_duplicate_requests) ... ok
+test_failed_followup_preserved (test_model.ModelTests.test_failed_followup_preserved) ... ok
+test_followup_survives_success (test_model.ModelTests.test_followup_survives_success) ... ok
+test_group_by_robot (test_model.ModelTests.test_group_by_robot) ... ok
+test_interval_boundary (test_model.ModelTests.test_interval_boundary) ... ok
+test_oldest_first (test_model.ModelTests.test_oldest_first) ... ok
+test_partial_completion (test_model.ModelTests.test_partial_completion) ... ok
+test_restart_roundtrip (test_model.ModelTests.test_restart_roundtrip) ... ok
+test_stale_batch_refused (test_model.ModelTests.test_stale_batch_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 0.063s
+
+OK

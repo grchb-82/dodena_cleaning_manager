@@ -49,6 +49,7 @@
       "invalid_name": "Name fehlt oder ID existiert bereits.",
       "mapping_pair": "Roboter und positive Segment-ID gemeinsam angeben.",
       "not_dreame": "Bitte einen Roboter der Dreame-Integration auswählen.",
+      "active_mapping": "Roboterzuordnung nur bei geladener Integration und ohne aktiven Raumauftrag ändern.",
       "duplicate_segment": "Dieses Segment ist diesem Roboter bereits zugeordnet."
     }
   },
