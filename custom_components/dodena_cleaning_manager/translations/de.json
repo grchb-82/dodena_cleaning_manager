@@ -1,0 +1,103 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DODENA Cleaning Manager",
+        "description": "Optional neun Beispielräume anlegen.",
+        "data": {
+          "preset": "Neun vorhandene Räume anlegen"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Raumverwaltung",
+        "menu_options": {
+          "add": "Raum hinzufügen",
+          "edit": "Raum bearbeiten"
+        }
+      },
+      "edit": {
+        "title": "Raum wählen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "add": {
+        "title": "Raum hinzufügen",
+        "data": {
+          "name": "Raumname",
+          "vacuum": "Dreame-Saugroboter",
+          "segment": "Segment-ID (0 = nicht zugeordnet)"
+        }
+      },
+      "room": {
+        "title": "Raum bearbeiten",
+        "data": {
+          "name": "Raumname",
+          "vacuum": "Dreame-Saugroboter",
+          "segment": "Segment-ID (0 = nicht zugeordnet)"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Name fehlt oder ID existiert bereits.",
+      "mapping_pair": "Roboter und positive Segment-ID gemeinsam angeben.",
+      "not_dreame": "Bitte einen Roboter der Dreame-Integration auswählen.",
+      "duplicate_segment": "Dieses Segment ist diesem Roboter bereits zugeordnet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_request": {
+        "name": "Letzter Reinigungsauftrag"
+      },
+      "last_success": {
+        "name": "Letzte erfolgreiche Reinigung"
+      },
+      "last_cancel": {
+        "name": "Letzte Stornierung"
+      },
+      "queue": {
+        "name": "Offene Reinigungsaufträge"
+      },
+      "batches": {
+        "name": "Laufende Sammelaufträge"
+      }
+    },
+    "binary_sensor": {
+      "pending": {
+        "name": "Auftrag wartet"
+      },
+      "active": {
+        "name": "Auftrag läuft"
+      },
+      "due": {
+        "name": "Reinigung fällig"
+      }
+    },
+    "number": {
+      "interval": {
+        "name": "Reinigungsintervall"
+      }
+    },
+    "button": {
+      "request": {
+        "name": "Reinigung anfordern"
+      },
+      "cancel": {
+        "name": "Wartenden Auftrag stornieren"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Automatischen Sammelversand aktivieren"
+      }
+    }
+  }
+}

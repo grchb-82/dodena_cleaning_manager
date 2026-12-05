@@ -1,0 +1,103 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DODENA Cleaning Manager",
+        "description": "Optionally create nine example rooms.",
+        "data": {
+          "preset": "Create nine preset rooms"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Room management",
+        "menu_options": {
+          "add": "Add room",
+          "edit": "Edit room"
+        }
+      },
+      "edit": {
+        "title": "Choose room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "add": {
+        "title": "Add room",
+        "data": {
+          "name": "Room name",
+          "vacuum": "Dreame vacuum",
+          "segment": "Segment ID (0 = unassigned)"
+        }
+      },
+      "room": {
+        "title": "Edit room",
+        "data": {
+          "name": "Room name",
+          "vacuum": "Dreame vacuum",
+          "segment": "Segment ID (0 = unassigned)"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Missing name or duplicate ID.",
+      "mapping_pair": "Provide both robot and positive segment ID.",
+      "not_dreame": "Select a robot from the Dreame integration.",
+      "duplicate_segment": "This segment is already assigned to this robot."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_request": {
+        "name": "Last cleaning request"
+      },
+      "last_success": {
+        "name": "Last successful cleaning"
+      },
+      "last_cancel": {
+        "name": "Last cancellation"
+      },
+      "queue": {
+        "name": "Queued cleaning requests"
+      },
+      "batches": {
+        "name": "Active cleaning batches"
+      }
+    },
+    "binary_sensor": {
+      "pending": {
+        "name": "Request pending"
+      },
+      "active": {
+        "name": "Batch active"
+      },
+      "due": {
+        "name": "Cleaning due"
+      }
+    },
+    "number": {
+      "interval": {
+        "name": "Cleaning interval"
+      }
+    },
+    "button": {
+      "request": {
+        "name": "Request cleaning"
+      },
+      "cancel": {
+        "name": "Cancel pending request"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Enable automatic batch dispatch"
+      }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+request_cleaning:
+  name: Reinigung anfordern
+  description: Stellt einen Raum in die Warteschlange. Kein sofortiger Start.
+  fields:
+    room:
+      name: Raum-ID
+      required: true
+      example: kuche
+      selector:
+        text:
+cancel_request:
+  name: Wartenden Auftrag stornieren
+  description: Storniert nur den wartenden Auftrag, nicht die laufende Reinigung.
+  fields:
+    room:
+      name: Raum-ID
+      required: true
+      example: kuche
+      selector:
+        text:
+resolve_batch:
+  name: Sammelauftrag auswerten
+  description: Bestätigt ausschließlich tatsächlich gereinigte Räume; übrige Räume werden erneut eingeplant. Roboter muss bereit sein.
+  fields:
+    robot:
+      name: Roboter
+      required: true
+      selector:
+        entity:
+          domain: vacuum
+    batch_id:
+      name: Sammelauftrag-ID
+      required: true
+      selector:
+        text:
+    successful_rooms:
+      name: Erfolgreich gereinigte Raum-IDs
+      description: Leere Liste bedeutet kein Raum erfolgreich. Nur IDs dieses Sammelauftrags angeben.
+      required: true
+      example: '["kuche", "bad"]'
+      selector:
+        object:
