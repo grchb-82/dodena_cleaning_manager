@@ -1,34 +1,31 @@
-# DODENA Cleaning Manager v0.1.3
+# v0.1.4 – Flexible Room Management and Robot Assignment
 
-## Batch sensor isolation and local branding
+**Experimental release.**
 
-Experimental release based on v0.1.2. The existing hourly batch optimization remains unchanged.
+## Fixes first
 
-### Fixed
+- Serialize configuration changes with queue mutations and dispatch reservations; reject stale runtime operations during configuration changes.
+- Prevent room removal while a job is queued or reserved. Refuse to load externally altered configurations that orphan unresolved work.
+- Keep archived internal room IDs reserved so old room-key service calls cannot target a newly created room.
 
-- The active-batch sensor now publishes a deep copy of its batch data rather than exposing the coordinator's mutable queue. In-process consumers cannot accidentally modify the underlying batch state through the returned attributes.
-- Added regression coverage for nested mutation and snapshot isolation. Both tests reproduced the issue on v0.1.2 before the fix.
+## Features
 
-### Added
+- Empty initial configuration for new installations; existing rooms are retained.
+- Add, rename, remove, pause and resume rooms through Home Assistant without YAML helpers.
+- Import existing Home Assistant areas or associate them with individual room devices.
+- Discover Dreame segments from the selected map and bind new or existing rooms to them. Recheck map name, optional map ID and segment existence before sending.
+- Configure a primary robot and ordered fallback robots with independent segment IDs. Each room is assigned to at most one robot per dispatch window; no fallback is attempted after a command has been attempted.
+- Preserve hourly XX:30 batching and per-robot resource-aware optimization. Queued room attributes now include enabled state and candidate assignments.
+- Remove only registry entries owned by the removed room and this integration. Keep approved DODENA branding unchanged.
 
-- Approved black robot vacuum icon with the circular DODENA badge, supplied in 256 × 256 and 512 × 512 PNG formats. The original composition is retained.
-- Original DODENA wordmark for the native Home Assistant device header, with standard and high-resolution assets. The transparent original is trimmed and proportionally resized; dark-mode variants retain the original colors on a white backing.
-- Native local brand assets under `custom_components/dodena_cleaning_manager/brand/`. No frontend patches, additional HTTP endpoints or runtime dependencies are required.
-- Tests for supported filenames, PNG integrity and asset dimensions.
+## Upgrade
 
-### Compatibility and upgrade
+Back up Home Assistant, disable automatic dispatch, resolve active batches, replace integration files and restart. Do not remove the integration. Existing room keys, active/queued jobs, intervals, entity unique IDs and policies remain compatible. Rooms are enabled by default unless paused. New assignments and map constraints are optional. The previous preset list is not created for fresh installations.
 
-- Minimum targeted Home Assistant version remains 2026.10.0. Local branding is supported by Home Assistant starting in 2026.3.
-- Back up Home Assistant, disable automatic dispatch, resolve active batches, replace the integration files (including the `brand` folder), and restart Home Assistant. Do not remove the integration entry. Verify the update before re-enabling automatic dispatch.
-- Existing room mappings, entity IDs, queue storage format, intervals and batch policies are unchanged.
-- Device header branding applies to devices created by Cleaning Manager. Devices owned by Dreame or other integrations keep their respective branding. Actual display is controlled by Home Assistant's frontend and may be cached.
+## Known limitations
 
-### Validation
-
-All 70 local tests passed: 65 existing tests, 2 new sensor regression tests and 3 branding tests. The original tests were preserved byte-for-byte. The regression and packaging checks do not substitute for a real Home Assistant runtime test. Physical robot testing, actual UI rendering and Marketplace approval remain unverified.
-
-### Known limitations
-
-- Successful room cleaning still requires manual or externally verified confirmation.
-- No automatic map validation, cleaning history reconciliation, separate vacuum/mop dispatch or Matter adapter yet.
-- Actual mop washing and water consumption are controlled by the robot; no change to physical cleaning settings is included in this release.
+- Tested locally with isolated HA doubles; full HA runtime, GUI rendering, actual Dreame attributes and physical robot operation still need validation.
+- Discovery depends on available selected-map attributes and does not switch maps. Legacy/manual mappings without map metadata require a correct active map. Map changes preserving identical identifiers are not detectable.
+- Fallback selection is deterministic and availability-based, not a global fleet optimizer. Only configure fallback robots that can reach the same physical room.
+- Automatic successful-room detection, separate vacuum/mop modes and Matter support are not implemented. Explicit batch resolution remains necessary.
+- After an interrupted configuration update, reload the integration if its runtime remains locked. A removed room's archived key is not reusable; Home Assistant may recycle generated entity IDs independently.

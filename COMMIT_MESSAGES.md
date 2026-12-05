@@ -1,28 +1,36 @@
-# Commit messages – v0.1.3
+# Commit messages – v0.1.4
 
-## Recommended single commit
+Suggested single upload commit:
 
 ```text
-fix: isolate batch sensor state and add DODENA branding
-
-- Publish detached snapshots of active batches to protect the persistent queue.
-- Add regression tests for nested attribute mutation and snapshot isolation.
-- Ship the approved robot vacuum icon and original DODENA wordmark locally.
-- Include standard and high-resolution PNG assets and dark-mode wordmarks.
-- Preserve dispatch logic, room mappings, entity IDs and storage format.
-- Add PNG validation tests and update release documentation.
+v0.1.4 – Flexible Room Management and Robot Assignment
 ```
 
-## Optional separate commits (fix first)
+Extended description (or separate logical commits):
 
 ```text
-fix: prevent batch sensor attributes from mutating queue state
-```
+fix: serialize room configuration with queue and dispatch operations
 
-```text
-feat: add local integration icon and device header wordmark
-```
+Prevent removal of rooms with unresolved work and reject stale runtime
+mutations. Preserve archived room IDs and fail closed on orphaned jobs.
+Avoid locking the coordinator on unchanged options.
 
-```text
-test: validate branding assets and document v0.1.3 release
+feat: support flexible room management and fallback robot mappings
+
+Start new installations with an empty room list. Add room removal,
+persistent pause switches, HA area import and association, and Dreame
+segment discovery for the selected map. Allow ordered fallback robots
+with independent segment mappings and one assignment per room per window.
+Check discovered map identity again immediately before dispatch.
+
+test: cover room lifecycle, mapping safety and registry cleanup
+
+Preserve all existing tests and approved branding assets. Add tests for
+configuration races, pause and resume, archive safety, fallback selection,
+map changes and scoped registry removal.
+
+docs: release v0.1.4 with updated configuration and validation notes
+
+Document manual map limitations, fallback priority, migration behavior,
+and remaining Home Assistant runtime and physical robot validation.
 ```

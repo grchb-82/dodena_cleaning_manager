@@ -45,9 +45,14 @@ def cancel(state, key, now):
     return True
 
 
+def room_enabled(state, key):
+    """Legacy rooms are enabled unless explicitly paused."""
+    return state['rooms'][key].get('enabled', True)
+
+
 def due(state, key, now):
     room = state['rooms'][key]
-    if not room['interval']:
+    if not room_enabled(state, key) or not room['interval']:
         return False
     # Cancellation postpones automatic requests without faking a cleaning.
     anchor = max(filter(None, [room['last_success'], room['last_cancel']]), default=None)
@@ -65,7 +70,7 @@ def groups(state, rooms):
     for key, config in rooms.items():
         robot = config['vacuum']
         job = state['rooms'][key]['pending']
-        if robot and config['segment'] > 0 and job and not in_flight(state, key) and robot not in state['active']:
+        if room_enabled(state, key) and robot and config['segment'] > 0 and job and not in_flight(state, key) and robot not in state['active']:
             result.setdefault(robot, []).append(key)
     for keys in result.values():
         keys.sort(key=lambda key: datetime.fromisoformat(waiting_since(state['rooms'][key]['pending'])))

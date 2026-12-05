@@ -1,8 +1,8 @@
 # DODENA Cleaning Manager
 
-Version **0.1.3 – Branding und Sensor-Korrektur (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.4 – Flexible Raumverwaltung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
-## Branding (neu in 0.1.3)
+## Branding
 
 ![DODENA Cleaning Manager](custom_components/dodena_cleaning_manager/brand/icon.png)
 
@@ -12,16 +12,16 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update von 0.1.2
+### Update von 0.1.3
 
-Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateien einschließlich `brand/` ersetzen und Home Assistant neu starten; Integration nicht löschen. Speicherformat, Entitäts-IDs, Reinigungsintervalle, Roboterzuordnungen und Sammelregeln bleiben unverändert. Nach Prüfung des Updates den Versand wieder aktivieren.
+Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateien einschließlich `brand/` ersetzen und Home Assistant neu starten; Integration nicht löschen. Bestehende Entitäts-IDs, Reinigungsintervalle, Roboterzuordnungen und Sammelregeln bleiben erhalten. Neue optionale Felder werden rückwärtskompatibel gelesen. Nach Prüfung des Updates den Versand wieder aktivieren.
 
 ## Installation
 
 1. Den Inhalt dieses Repositorys nach GitHub in ein eigenes Repository `dodena_cleaning_manager` hochladen, oder den Ordner `custom_components/dodena_cleaning_manager` direkt unter `/config/custom_components/` kopieren. Für den Marketplace ist ein veröffentlichter GitHub-Link erforderlich; eine Katalogfreigabe liegt nicht vor.
 2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA Cleaning Manager.
-3. Optional die neun vorbereiteten Räume anlegen. Über Konfigurieren Räume hinzufügen/bearbeiten. Pro Raum Dreame-`vacuum`-Entität und Segment-ID eintragen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
-4. **Alle Segmente eines Roboters müssen auf derselben aktiven Karte liegen.** Mehrere Karten pro Roboter, Kartenwechsel und automatische Kartenvalidierung sind in 0.1.3 nicht implementiert. Segment-IDs in der Dreame-Integration prüfen. Matter wird noch nicht unterstützt.
+3. Neue Installationen beginnen ohne Beispielräume. Über Konfigurieren Räume hinzufügen, HA-Bereiche übernehmen oder Dreame-Segmente auswählen. Pro Raum Hauptroboter und Segment-ID zuordnen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
+4. **Alle manuell zugewiesenen Segmente eines Roboters müssen auf dessen aktiver Karte liegen.** Bei erkannten Segmenten wird die gewählte Karte vor Versand geprüft; automatische Kartenwechsel sind nicht implementiert. Segment-IDs prüfen. Matter wird noch nicht unterstützt.
 5. Unter den Raumgeräten die Reinigungsintervalle (0–720 h, 0 deaktiviert) setzen und bei Bedarf Aufträge anfordern. Anfangs sind Intervalle und Sammelversand deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
 
 ## Verhalten
@@ -30,12 +30,27 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 - Manuelle Anforderungen sammeln sich sofort; kein direkter Start. Mehrfache wartende Anforderungen pro Raum werden zusammengefasst. Neue Anforderungen während eines aktiven Auftrags bleiben als separate Folgeanforderungen gespeichert.
 - Intervallprüfung läuft auch bei ausgeschaltetem Sammelversand weiter. Ohne bisherige Reinigung wird ein Raum mit positivem Intervall beim nächsten Termin fällig. Stornierung verschiebt die automatische Fälligkeit um das Intervall, ohne eine Reinigung vorzutäuschen.
 - Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
-- Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.3 verlangt eine manuelle oder extern verifizierte Abschlussmeldung.** Ohne diese wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
+- Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.4 verlangt eine manuelle oder extern verifizierte Abschlussmeldung.** Ohne diese wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
 - Reinigungsmodus, Saugstärke und Wassermenge werden nicht geändert. Die Einstellungen der Dreame-Integration/des Roboters gelten. Keine Raumbelegungslogik, Kartenumschaltung oder automatische Auswertung der Reinigungshistorie in dieser Version. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
-- Raumgeräte enthalten drei Zeitstempel, drei Binärsensoren, einen Intervallregler und zwei Schaltflächen. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID und Status, Versandschalter. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
-- Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Löschen einzelner Räume ist noch nicht implementiert. Räume lassen sich durch Entfernen der Roboterzuordnung und Intervall 0 deaktivieren.
+- Raumgeräte enthalten drei Zeitstempel, drei Binärsensoren, einen Intervallregler, zwei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID und Status, Versandschalter. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
+- Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Räume ohne wartende oder laufende Aufträge können gelöscht werden. Mit dem Raumschalter lässt sich ein Raum pausieren, ohne seine Zuordnung oder Warteschlange zu verlieren.
 
-## Sammeloptimierung (neu in 0.1.2)
+## Flexible Raumverwaltung (0.1.4)
+
+Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren:
+
+- **Raum hinzufügen / bearbeiten:** beliebige Raumzahl ohne feste Liste. Der intern aus dem Namen erzeugte Schlüssel bleibt bei späterer Umbenennung stabil. Ein Raum kann zunächst ohne Roboter eingerichtet werden.
+- **HA-Bereich übernehmen:** übernimmt den Namen eines bestehenden Bereichs und verknüpft das neue Raumgerät mit dessen Bereichs-ID. Die Roboterzuordnung erfolgt separat. Im Bearbeitungsdialog lässt sich der Bereich ändern oder entfernen; eine explizit konfigurierte Zuordnung wird beim Laden auf das eigene Raumgerät angewendet. Alte Räume ohne konfigurierte Bereichs-ID behalten ihre HA-Zuordnung.
+- **Dreame-Raum erkennen:** liest die Segmente der aktuell ausgewählten Karte aus den Dreame-Entitätsattributen `selected_map` und `rooms`. Segment auswählen und einen neuen Raum anlegen oder einen bestehenden Raum neu zuordnen. Kartennamen und (falls vorhanden) numerische Karten-ID werden vor jedem Versand geprüft. Bei fehlenden/mehrdeutigen Angaben wird nicht geraten. Ältere Geräte ohne diese Attribute können manuell zugeordnet werden. Es erfolgt kein Kartenwechsel; doppelte Segment-IDs eines Roboters bleiben auch über Karten hinweg ausgeschlossen. Ein Kartenumbau mit unverändertem Namen, ID und Segmentnummer kann nicht zuverlässig erkannt werden.
+- **Ersatzroboter verwalten:** pro Raum ein Hauptroboter und beliebig viele weitere Dreame-Roboter, jeweils mit eigenem Segment. Ersatzroboter werden in der Reihenfolge des Hinzufügens geprüft. Segment 0 entfernt einen Ersatzroboter. Um die Reihenfolge zu ändern, Zuordnung entfernen und in gewünschter Reihenfolge hinzufügen. Wenn der Hauptroboter beim Stundenlauf keinen Auftrag annehmen kann, wird der erste verfügbare und gültig zugeordnete Ersatzroboter ausgewählt. Die tatsächliche Auswahl bleibt für diesen Stundenlauf fest. Es wird nicht zwischen Robotern gewechselt, nachdem ein Befehl versucht wurde. Die Sammelregeln gelten für den ausgewählten Roboter; die Auswahl optimiert nicht global die Anzahl aller Roboterstarts. Ersatzroboter nur für denselben physisch erreichbaren Raum eintragen. Keine Mehrfachreinigung desselben logischen Raums. Für manuelle Zuordnungen ohne Kartendaten muss die aktive Karte selbst geprüft werden.
+- **Raum aktiv:** persistenter Schalter am Raumgerät. Aus pausiert neue Anforderungen, automatische Fälligkeit, Sammelversand und Vorausschau. Wartende Aufträge, Zeitstempel und Intervalle bleiben erhalten. Manuelle Anforderungen an pausierte Räume werden abgelehnt; Stornieren ist weiterhin möglich. Während eines aktiven Auftrags kann der Raum nicht pausiert werden.
+- **Raum entfernen:** erst nach Stornieren/Abschluss aller Aufträge und expliziter Bestätigung. Entfernt die zugehörigen eigenen Registry-Entitäten und, wenn keine fremden Entitäten daran hängen, das Raumgerät. Die alten Zeitstempel bleiben intern archiviert. Der alte interne Raumschlüssel wird nicht neu verwendet; für einen neu angelegten Raum einen anderen eindeutigen Namen wählen. HA-generierte Entity-IDs können durch HA neu vergeben werden; alte Dashboards und Automationen bei Entfernung prüfen.
+
+Konfigurationsänderungen sind mit dem Sammelversand und Auftragsanforderungen synchronisiert. Die Laufzeitinstanz wird vor dem Anwenden geänderter Optionen bis zum automatischen Reload gesperrt. Falls HA die Optionen nicht übernimmt oder der Reload scheitert, Integration manuell neu laden. Falls ein externer Eingriff einen Raum mit offenen Aufträgen aus der Konfiguration entfernt, wird beim Laden sicherheitshalber abgebrochen, statt den Auftrag zu verwerfen; alte Konfiguration aus Backup wiederherstellen. Kein automatischer Nachholstart außerhalb XX:30.
+
+Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/core/entities/registry/ ; https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
+
+## Sammeloptimierung (seit 0.1.2)
 
 Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren → **Sammeloptimierung je Roboter**. Mindestens ein Raum muss einem Roboter zugeordnet sein. Die Einstellungen gelten unabhängig pro Roboter; die Raumfläche und abweichende Wartezeit werden in der jeweiligen Raumkonfiguration gepflegt.
 
@@ -94,7 +109,7 @@ data:
 
 ## Entwicklung und Prüfungen
 
-Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `optimizer.py` (reine Sammelregeln), `adapters/dreame.py` (Herstellerschnittstelle), `config_flow.py` (GUI), Entity-Plattformen.
+Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `optimizer.py` (reine Sammelregeln), `room_config.py` (Raumzuordnung und Segmenterkennung), `registry.py` (gezielte Registry-Bereinigung), `adapters/dreame.py` (Herstellerschnittstelle), `config_flow.py` (GUI), Entity-Plattformen.
 
 `python -m unittest discover -s tests -v` prüft das Auftragsmodell, den Optimierer und den Koordinator mit isolierten HA-Testdoubles. Die Ergebnisse und Grenzen stehen in `QUALITY_REPORT.md`. Die Integration benötigt einen echten Home-Assistant-Test; Mindestversion 2026.10.0 ist ein Entwicklungsziel, noch keine verifizierte Laufzeitkompatibilität.
 

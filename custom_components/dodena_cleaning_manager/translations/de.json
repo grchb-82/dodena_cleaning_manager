@@ -3,10 +3,7 @@
     "step": {
       "user": {
         "title": "DODENA Cleaning Manager",
-        "description": "Optional neun Beispielräume anlegen.",
-        "data": {
-          "preset": "Neun vorhandene Räume anlegen"
-        }
+        "description": "Räume später flexibel hinzufügen."
       }
     },
     "abort": {
@@ -20,7 +17,11 @@
         "menu_options": {
           "add": "Raum hinzufügen",
           "edit": "Raum bearbeiten",
-          "batch_robot": "Sammeloptimierung je Roboter"
+          "batch_robot": "Sammeloptimierung je Roboter",
+          "remove": "Raum entfernen",
+          "discover": "Dreame-Raum erkennen",
+          "alternative_room": "Ersatzroboter verwalten",
+          "import_area": "HA-Bereich übernehmen"
         }
       },
       "edit": {
@@ -36,7 +37,8 @@
           "vacuum": "Dreame-Saugroboter",
           "segment": "Segment-ID (0 = nicht zugeordnet)",
           "area": "Fläche (m², 0 = unbekannt)",
-          "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)"
+          "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
+          "area_id": "Home-Assistant-Bereich"
         }
       },
       "room": {
@@ -46,7 +48,8 @@
           "vacuum": "Dreame-Saugroboter",
           "segment": "Segment-ID (0 = nicht zugeordnet)",
           "area": "Fläche (m², 0 = unbekannt)",
-          "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)"
+          "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
+          "area_id": "Home-Assistant-Bereich"
         }
       },
       "batch_robot": {
@@ -67,6 +70,50 @@
           "max_rooms": "Maximale Räume (0 = unbegrenzt)",
           "lookahead_hours": "Vorausschau (h, 0 = aus)"
         }
+      },
+      "remove": {
+        "title": "Raum entfernen",
+        "description": "Nur ohne offene oder laufende Aufträge. Die alte Raum-ID bleibt reserviert.",
+        "data": {
+          "room": "Raum",
+          "confirm": "Entfernen bestätigen"
+        }
+      },
+      "alternative_room": {
+        "title": "Raum auswählen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "alternative": {
+        "title": "Ersatzroboter",
+        "description": "Segment 0 entfernt die Zuordnung. Neue Roboter werden in Reihenfolge hinzugefügt.",
+        "data": {
+          "vacuum": "Roboter",
+          "segment": "Segment-ID"
+        }
+      },
+      "discover": {
+        "title": "Dreame-Raum erkennen",
+        "data": {
+          "vacuum": "Roboter"
+        }
+      },
+      "discover_room": {
+        "title": "Segment auswählen",
+        "description": "Aktive Karte: {map}",
+        "data": {
+          "segment": "Segment",
+          "name": "Optionaler Raumname",
+          "room": "Vorhandenen Raum zuordnen (optional)"
+        }
+      },
+      "import_area": {
+        "title": "Bereich übernehmen",
+        "description": "Erstellt einen Raum ohne Roboterzuordnung.",
+        "data": {
+          "area_id": "Home-Assistant-Bereich"
+        }
       }
     },
     "error": {
@@ -76,7 +123,16 @@
       "active_mapping": "Roboterzuordnung nur bei geladener Integration und ohne aktiven Raumauftrag ändern.",
       "duplicate_segment": "Dieses Segment ist diesem Roboter bereits zugeordnet.",
       "invalid_policy": "Ungültige Sammelregeln. Obergrenze muss 0 oder mindestens die Mindestanzahl sein.",
-      "invalid_number": "Nur ganze Zahlen innerhalb der angegebenen Grenzen sind zulässig."
+      "invalid_number": "Nur ganze Zahlen innerhalb der angegebenen Grenzen sind zulässig.",
+      "configuration_busy": "Konfiguration gesperrt, aktive Aufträge prüfen oder Integration neu laden.",
+      "confirm_remove": "Entfernen bestätigen.",
+      "remove_blocked": "Raum hat offene/laufende Aufträge oder Konfiguration ist gesperrt.",
+      "invalid_area": "Bereich nicht vorhanden.",
+      "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar."
+    },
+    "abort": {
+      "primary_required": "Zuerst Hauptroboter zuweisen.",
+      "no_alternatives": "Keine weiteren Dreame-Roboter verfügbar."
     }
   },
   "entity": {
@@ -124,6 +180,9 @@
     "switch": {
       "enabled": {
         "name": "Automatischen Sammelversand aktivieren"
+      },
+      "room_enabled": {
+        "name": "Raum aktiv"
       }
     }
   }

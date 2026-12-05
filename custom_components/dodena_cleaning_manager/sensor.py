@@ -2,7 +2,8 @@ from copy import deepcopy
 from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
-from .model import waiting_since
+from .model import waiting_since, room_enabled
+from .room_config import mappings
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -35,7 +36,19 @@ class QueueSensor(ManagerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        pending = {key: {'name': self.manager.rooms[key]['name'], 'requested_at': room['pending']['at'], 'waiting_since': waiting_since(room['pending']), 'urgent': room['pending'].get('urgent', False), 'vacuum': self.manager.rooms[key]['vacuum'], 'segment': self.manager.rooms[key]['segment']} for key, room in self.manager.state['rooms'].items() if key in self.manager.rooms and room['pending']}
+        pending = {}
+        for key, room in self.manager.state['rooms'].items():
+            if key not in self.manager.rooms or not room['pending']:
+                continue
+            config = self.manager.rooms[key]
+            job = room['pending']
+            pending[key] = {
+                'name': config['name'], 'requested_at': job['at'],
+                'waiting_since': waiting_since(job), 'urgent': job.get('urgent', False),
+                'vacuum': config['vacuum'], 'segment': config['segment'],
+                'enabled': room_enabled(self.manager.state, key),
+                'assignments': deepcopy(mappings(config)),
+            }
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot']}
 
 

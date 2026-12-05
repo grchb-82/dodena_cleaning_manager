@@ -3,10 +3,7 @@
     "step": {
       "user": {
         "title": "DODENA Cleaning Manager",
-        "description": "Optionally create nine example rooms.",
-        "data": {
-          "preset": "Create nine preset rooms"
-        }
+        "description": "Add rooms flexibly after setup."
       }
     },
     "abort": {
@@ -20,7 +17,11 @@
         "menu_options": {
           "add": "Add room",
           "edit": "Edit room",
-          "batch_robot": "Batch optimization per robot"
+          "batch_robot": "Batch optimization per robot",
+          "remove": "Remove room",
+          "discover": "Discover Dreame room",
+          "alternative_room": "Manage fallback robots",
+          "import_area": "Import HA area"
         }
       },
       "edit": {
@@ -36,7 +37,8 @@
           "vacuum": "Dreame vacuum",
           "segment": "Segment ID (0 = unassigned)",
           "area": "Area (m², 0 = unknown)",
-          "max_wait_hours": "Maximum wait (h, 0 = robot default)"
+          "max_wait_hours": "Maximum wait (h, 0 = robot default)",
+          "area_id": "Home Assistant area"
         }
       },
       "room": {
@@ -46,7 +48,8 @@
           "vacuum": "Dreame vacuum",
           "segment": "Segment ID (0 = unassigned)",
           "area": "Area (m², 0 = unknown)",
-          "max_wait_hours": "Maximum wait (h, 0 = robot default)"
+          "max_wait_hours": "Maximum wait (h, 0 = robot default)",
+          "area_id": "Home Assistant area"
         }
       },
       "batch_robot": {
@@ -67,6 +70,50 @@
           "max_rooms": "Maximum rooms (0 = unlimited)",
           "lookahead_hours": "Lookahead (h, 0 = off)"
         }
+      },
+      "remove": {
+        "title": "Remove room",
+        "description": "Only without pending or active jobs. The old room ID remains reserved.",
+        "data": {
+          "room": "Room",
+          "confirm": "Confirm removal"
+        }
+      },
+      "alternative_room": {
+        "title": "Choose room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "alternative": {
+        "title": "Fallback robot",
+        "description": "Segment 0 removes the mapping. New robots are appended in preference order.",
+        "data": {
+          "vacuum": "Robot",
+          "segment": "Segment-ID"
+        }
+      },
+      "discover": {
+        "title": "Discover Dreame room",
+        "data": {
+          "vacuum": "Robot"
+        }
+      },
+      "discover_room": {
+        "title": "Select segment",
+        "description": "Selected map: {map}",
+        "data": {
+          "segment": "Segment",
+          "name": "Optional room name",
+          "room": "Assign existing room (optional)"
+        }
+      },
+      "import_area": {
+        "title": "Import area",
+        "description": "Creates a room without a robot assignment.",
+        "data": {
+          "area_id": "Home Assistant area"
+        }
       }
     },
     "error": {
@@ -76,7 +123,16 @@
       "active_mapping": "Change the mapping only while the integration is loaded and the room has no active batch.",
       "duplicate_segment": "This segment is already assigned to this robot.",
       "invalid_policy": "Invalid policy. Maximum rooms must be 0 or at least the minimum room count.",
-      "invalid_number": "Only whole numbers within the specified limits are allowed."
+      "invalid_number": "Only whole numbers within the specified limits are allowed.",
+      "configuration_busy": "Configuration locked; check active batches or reload the integration.",
+      "confirm_remove": "Confirm removal.",
+      "remove_blocked": "Room has unresolved work or configuration is locked.",
+      "invalid_area": "Area not found.",
+      "no_segments": "No unambiguous segments on the selected map."
+    },
+    "abort": {
+      "primary_required": "Assign a primary robot first.",
+      "no_alternatives": "No additional Dreame robots available."
     }
   },
   "entity": {
@@ -124,6 +180,9 @@
     "switch": {
       "enabled": {
         "name": "Enable automatic batch dispatch"
+      },
+      "room_enabled": {
+        "name": "Room enabled"
       }
     }
   }

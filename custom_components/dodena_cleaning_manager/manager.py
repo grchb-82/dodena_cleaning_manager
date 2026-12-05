@@ -9,7 +9,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer
+from . import model, optimizer, room_config
 from .const import DOMAIN
 from .adapters.dreame import DreameAdapter
 
@@ -31,11 +31,16 @@ class Manager:
         self.adapter = DreameAdapter(hass)
         self.unsub = None
         self.closing = False
+        self.configuration_pending = False
 
     async def load(self):
         loaded = await self.store.async_load()
         self.state = model.new_state() if loaded is None else loaded
         next_state = deepcopy(self.state)
+        # Fail closed if a config change would orphan unresolved work.
+        orphaned = set(next_state['rooms']) - set(self.rooms)
+        if any(not room_config.can_remove(next_state, key) for key in orphaned):
+            raise HomeAssistantError('Removed room still has unresolved work')
         model.ensure_rooms(next_state, self.rooms)
         for batch in next_state['active'].values():
             if batch['status'] == 'dispatching':
@@ -68,8 +73,8 @@ class Manager:
 
     async def mutate(self, fn):
         async with self.lock:
-            if self.closing:
-                raise HomeAssistantError('Cleaning Manager is unloading')
+            if self.closing or self.configuration_pending or not self.configuration_is_current():
+                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
             state = deepcopy(self.state)
             result = fn(state)
             await self.commit(state)
@@ -80,7 +85,43 @@ class Manager:
             raise HomeAssistantError(f'Unknown room: {key}')
         if type(urgent) is not bool:
             raise HomeAssistantError('Urgency must be a boolean')
-        await self.mutate(lambda state: model.request(state, key, utcnow(), urgent))
+        def enqueue(state):
+            if not model.room_enabled(state, key):
+                raise HomeAssistantError('Room is paused')
+            return model.request(state, key, utcnow(), urgent)
+        await self.mutate(enqueue)
+
+    async def room_enable(self, key, enabled):
+        if key not in self.rooms or type(enabled) is not bool:
+            raise HomeAssistantError('Invalid room or enabled state')
+
+        def change(state):
+            if not enabled and model.in_flight(state, key):
+                raise HomeAssistantError('Resolve the active batch before pausing this room')
+            state['rooms'][key]['enabled'] = enabled
+        await self.mutate(change)
+
+    async def prepare_configuration(self, rooms):
+        """Freeze this runtime until HA applies the options and reloads the entry.
+
+        Serialize validation with dispatch and service requests. If HA fails to
+        apply options, a manual reload unfreezes the unchanged configuration.
+        """
+        async with self.lock:
+            if self.closing or self.configuration_pending or not self.configuration_is_current():
+                raise HomeAssistantError('Configuration is changing; reload and retry')
+            for key, old in self.rooms.items():
+                if key not in rooms:
+                    if not room_config.can_remove(self.state, key):
+                        raise HomeAssistantError('Room has unresolved work')
+                elif (room_config.mappings(old) != room_config.mappings(rooms[key])
+                      and model.in_flight(self.state, key)):
+                    raise HomeAssistantError('Room has an active batch')
+            if (set(rooms) - set(self.rooms)) & set(self.state['rooms']):
+                raise HomeAssistantError('Archived room ID cannot be reused')
+            if room_config.conflicts(rooms):
+                raise HomeAssistantError('Duplicate segment mapping')
+            self.configuration_pending = True
 
     async def cancel(self, key):
         if key not in self.rooms:
@@ -99,8 +140,8 @@ class Manager:
 
     async def resolve(self, robot, batch_id, successful):
         async with self.lock:
-            if self.closing:
-                raise HomeAssistantError('Cleaning Manager is unloading')
+            if self.closing or self.configuration_pending or not self.configuration_is_current():
+                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
             robot_state = self.hass.states.get(robot)
             if not robot_state or robot_state.state not in ('docked', 'idle'):
                 raise HomeAssistantError('Robot must be idle or docked before resolving a batch')
@@ -121,11 +162,23 @@ class Manager:
         return (self.rooms == self.entry.options.get('rooms', self.entry.data['rooms'])
                 and self.policies == self.entry.options.get('batch_policies', {}))
 
+    def mapping_valid(self, mapping):
+        """Discovered mappings are valid only on the confirmed selected map."""
+        if not mapping.get('map_name'):
+            return True  # Legacy/manual mappings retain their documented behavior.
+        state = self.hass.states.get(mapping['vacuum'])
+        if state is None or state.state in ('unknown', 'unavailable'):
+            return False
+        name, segments = room_config.discovered_segments(state.attributes)
+        return (name == mapping['map_name'] and mapping['segment'] in segments
+                and ('map_id' not in mapping or room_config.map_identity(state.attributes) == mapping['map_id']))
+
     async def tick(self, now):
         # One persisted dispatch window; no catch-up on restart and no manual bypass.
         async with self.lock:
             slot = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
-            if self.closing or now.minute != 30 or not self.window_is_open(slot):
+            if (self.closing or self.configuration_pending or not self.configuration_is_current()
+                    or now.minute != 30 or not self.window_is_open(slot)):
                 return
             last_slot = self.state['last_slot']
             if last_slot and datetime.fromisoformat(last_slot) >= slot:
@@ -136,20 +189,25 @@ class Manager:
             await self.commit(state)
             if not self.state['enabled']:
                 return
-            for robot, keys in model.groups(self.state, self.rooms).items():
+            # Freeze one deterministic assignment per room for this window.
+            for robot, segment in sorted(room_config.conflicts(self.rooms)):
+                _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
+            effective = room_config.effective_rooms(
+                self.rooms, self.state, self.adapter.ready, self.mapping_valid)
+            for robot, keys in model.groups(self.state, effective).items():
                 if (self.closing or not self.window_is_open(slot)
                         or not self.configuration_is_current()):
                     break
                 if not self.adapter.ready(robot):
                     continue
-                mapped_segments = [room['segment'] for room in self.rooms.values()
+                mapped_segments = [room['segment'] for room in effective.values()
                                    if room['vacuum'] == robot]
                 if len(set(mapped_segments)) != len(mapped_segments):
                     _LOGGER.error('Duplicate segment mapping for %s; skipping', robot)
                     continue
                 requested_at = utcnow()
                 try:
-                    plan = optimizer.plan_batch(self.state, self.rooms, robot, keys,
+                    plan = optimizer.plan_batch(self.state, effective, robot, keys,
                                                 requested_at, self.policies)
                 except ValueError:
                     _LOGGER.exception('Invalid batch policy for %s; skipping', robot)
@@ -160,7 +218,7 @@ class Manager:
                 state = deepcopy(self.state)
                 for key in plan.early:
                     model.request(state, key, requested_at)
-                batch = model.reserve(state, self.rooms, robot,
+                batch = model.reserve(state, effective, robot,
                                       plan.pending + plan.early, requested_at)
                 batch['release_reason'] = plan.reason
                 batch['early_rooms'] = list(plan.early)
@@ -170,7 +228,8 @@ class Manager:
                 if (self.closing or not self.window_is_open(slot)
                         or not self.configuration_is_current()
                         or self.hass.state is CoreState.stopping
-                        or not self.adapter.ready(robot)):
+                        or not self.adapter.ready(robot)
+                        or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])):
                     state = deepcopy(self.state)
                     model.resolve(state, robot, batch['id'], [], utcnow())
                     for key in plan.early:

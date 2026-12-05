@@ -1,49 +1,3 @@
-BASELINE:
-65 tests passed before changes.
-
-REPRODUCTION BEFORE FIX (expected failures):
-test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated) ... FAIL
-test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... FAIL
-
-======================================================================
-FAIL: test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/mnt/data/dodena_cleaning_manager_0.1.3/tests/test_sensor.py", line 55, in test_published_attributes_are_isolated
-    self.assertEqual(self.active, before)
-    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
-AssertionError: {} != {'vacuum.one': {'id': 'batch1', 'status': [59 chars] []}}
-- {}
-+ {'vacuum.one': {'early_rooms': [],
-+                 'id': 'batch1',
-+                 'jobs': {'kitchen': {'segment': 1}},
-+                 'status': 'sent'}}
-
-======================================================================
-FAIL: test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/mnt/data/dodena_cleaning_manager_0.1.3/tests/test_sensor.py", line 61, in test_snapshot_does_not_change_with_manager
-    self.assertEqual(published['vacuum.one']['status'], 'sent')
-    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: 'uncertain' != 'sent'
-- uncertain
-+ sent
-
-
-----------------------------------------------------------------------
-Ran 2 tests in 0.007s
-
-FAILED (failures=2)
-
-AFTER FIX:
-
-----------------------------------------------------------------------
-Ran 67 tests in 0.150s
-
-OK
-
-FINAL REGRESSION:
 test_exact_supported_filenames (test_branding.BrandingTests.test_exact_supported_filenames) ... ok
 test_landscape_wordmark_and_dark_variants (test_branding.BrandingTests.test_landscape_wordmark_and_dark_variants) ... ok
 test_square_icons (test_branding.BrandingTests.test_square_icons) ... ok
@@ -112,10 +66,34 @@ test_room_specific_deadline (test_optimizer.OptimizerTests.test_room_specific_de
 test_unknown_area_does_not_inflate_total (test_optimizer.OptimizerTests.test_unknown_area_does_not_inflate_total) ... ok
 test_urgent_upgrade_does_not_replace_request (test_optimizer.OptimizerTests.test_urgent_upgrade_does_not_replace_request) ... ok
 test_wait_boundary_and_oldest_deadline (test_optimizer.OptimizerTests.test_wait_boundary_and_oldest_deadline) ... ok
+test_active_mapping_change_blocked (test_room_management.RoomManagementTests.test_active_mapping_change_blocked) ... ok
+test_active_room_never_rerouted (test_room_management.RoomManagementTests.test_active_room_never_rerouted) ... ok
+test_configuration_and_request_serialized (test_room_management.RoomManagementTests.test_configuration_and_request_serialized) ... ok
+test_delete_active_room_is_blocked (test_room_management.RoomManagementTests.test_delete_active_room_is_blocked) ... ok
+test_delete_freezes_requests_and_archives_id (test_room_management.RoomManagementTests.test_delete_freezes_requests_and_archives_id) ... ok
+test_delete_waiting_room_is_blocked (test_room_management.RoomManagementTests.test_delete_waiting_room_is_blocked) ... ok
+test_discovery_only_selected_map_and_no_duplicates (test_room_management.RoomManagementTests.test_discovery_only_selected_map_and_no_duplicates) ... ok
+test_discovery_rejects_ambiguous_names_and_invalid_ids (test_room_management.RoomManagementTests.test_discovery_rejects_ambiguous_names_and_invalid_ids) ... ok
+test_duplicate_fallback_mapping_blocked (test_room_management.RoomManagementTests.test_duplicate_fallback_mapping_blocked) ... ok
+test_empty_setup_can_grow (test_room_management.RoomManagementTests.test_empty_setup_can_grow) ... ok
+test_fallback_batches_with_existing_room (test_room_management.RoomManagementTests.test_fallback_batches_with_existing_room) ... ok
+test_load_rejects_orphaned_pending (test_room_management.RoomManagementTests.test_load_rejects_orphaned_pending) ... ok
+test_map_change_during_reservation_requeues (test_room_management.RoomManagementTests.test_map_change_during_reservation_requeues) ... ok
+test_pause_does_not_cancel_active_batch (test_room_management.RoomManagementTests.test_pause_does_not_cancel_active_batch) ... ok
+test_pause_keeps_pending_and_interval_across_reload (test_room_management.RoomManagementTests.test_pause_keeps_pending_and_interval_across_reload) ... ok
+test_pause_rejects_new_request_and_due (test_room_management.RoomManagementTests.test_pause_rejects_new_request_and_due) ... ok
+test_primary_preferred (test_room_management.RoomManagementTests.test_primary_preferred) ... ok
+test_rename_preserves_history_and_queue (test_room_management.RoomManagementTests.test_rename_preserves_history_and_queue) ... ok
+test_resume_uses_original_job (test_room_management.RoomManagementTests.test_resume_uses_original_job) ... ok
+test_wrong_map_retains_pending (test_room_management.RoomManagementTests.test_wrong_map_retains_pending) ... ok
+test_exact_unique_id_prevents_prefix_collision (test_room_registry.RegistryTests.test_exact_unique_id_prevents_prefix_collision) ... ok
+test_foreign_device_is_never_removed (test_room_registry.RegistryTests.test_foreign_device_is_never_removed) ... ok
+test_foreign_entity_blocks_device_removal (test_room_registry.RegistryTests.test_foreign_entity_blocks_device_removal) ... ok
+test_only_owned_removed_room_is_cleaned (test_room_registry.RegistryTests.test_only_owned_removed_room_is_cleaned) ... ok
 test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated) ... ok
 test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... ok
 
 ----------------------------------------------------------------------
-Ran 70 tests in 0.155s
+Ran 94 tests in 0.270s
 
 OK

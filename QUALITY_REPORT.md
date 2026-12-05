@@ -1,38 +1,40 @@
-# Quality report – v0.1.3
+# Quality report – v0.1.4
 
-## Scope and process
+## Baseline and change control
 
-Baseline: exact v0.1.2 release ZIP (30 files). Conservative changes only. The requested temperature 0.1 is an orientation, not a configurable model setting in this session.
+Source: exact v0.1.3 delivery ZIP, extracted into a new directory. Baseline: 70/70 tests passed. The scope was restricted to flexible room lifecycle, mapping, area association, registry reconciliation and necessary coordinator fixes. No change to branding, Dreame service adapter, batch policy algorithm, action definitions or previous test files. The model temperature was not configurable; development followed the requested conservative approach.
 
-1. Reviewed coordinator, model, optimizer, adapter, entity grouping, configuration, service and storage boundaries. Ran all 65 original tests successfully before modifications.
-2. Reproduced the mutable batch sensor attribute defect with two new tests on the original sensor. Both failed. Added a deep copy at the publishing boundary in `sensor.py` only; reran all 67 tests successfully. This protects against accidental in-process mutation, not against a malicious integration with arbitrary Python execution.
-3. Verified native local branding against the Home Assistant contributors documentation and the device frontend source. The device header requests the primary integration's `logo`; its integration row requests the `icon`. Added image files only, no application code for branding.
-4. Kept the chosen icon composition exactly as supplied, using proportional Lanczos downsampling. Verified pixel equality with the expected resampling result. Trimmed the supplied wordmark using alpha > 1 to ignore nearly invisible stray alpha pixels and resized proportionally. Added dark-mode white backing to preserve original black/red lettering. PNGs decoded successfully with Pillow; automated tests check chunk CRCs, filenames and dimensions using the standard library.
-5. Repeated regression tests and static syntax/duplicate-key checks, verified exact file differences against the baseline. Release version updated to 0.1.3. No new runtime dependency, network endpoint, credentials, permissions or physical robot command.
-6. Reopened the delivery ZIP, checked archive integrity and reran all tests in a clean extracted directory.
+## Review, correction and re-review
 
-## Change scope
+1. Reviewed configuration, queue, storage, optimizer, entity platforms and setup before editing. The previous mapping guard did not serialize option changes with reservations or requests. A lock-protected validation and runtime freeze now prevent stale requests between validation and reload. Loading rejects orphaned unresolved jobs. The no-op options path avoids an unnecessary runtime freeze.
+2. Added per-room pause and ordered assignments. Initial regression run exposed two mock readiness sequence failures and one missing duplicate-mapping diagnostic; preserved the legacy single-mapping readiness sequence and restored fail-closed logging. All 70 existing tests then passed unchanged.
+3. Reviewed fallback, selected-map attributes and area/device registry APIs. Discovery uses selected map metadata and checks optional numeric map identity immediately before physical dispatch. The map guard does not guess when data is missing. Unchanged manual mappings still require operator verification of the active map.
+4. Reviewed registry scope again. Cleanup is constrained by config entry, domain and exact room entity unique IDs (not prefixes), then deletes only empty, owned room devices. Added tests for foreign entities/devices, detached entities and prefix collisions. Used config-entry-scoped device lookup rather than ambiguous legacy lookup.
+5. Re-ran full regression suite; checked Python syntax, duplicate JSON/YAML keys, translation key parity, original-file byte comparison, ZIP integrity and a fresh extraction test.
 
-- 23 baseline files byte-identical.
-- 7 baseline files updated: sensor.py, manifest.json, README.md, COMMIT_MESSAGES.md, RELEASE_NOTES.md, QUALITY_REPORT.md, TEST_RESULTS.txt.
-- 8 new files: six brand PNGs and two test modules.
-- 38 files total, no deletions. The coordinator, queue model, optimizer, adapter, config flow, entity grouping, translations, remaining entity platforms, services, CI workflow and all original tests are unchanged.
+## Test results
 
-## Test evidence
+- 70 existing tests, unchanged.
+- 20 new room lifecycle/coordinator tests.
+- 4 new registry safety tests.
+- Total: 94 local tests, all passing.
+- New coverage includes queue retention, pause/resume, archived IDs, unresolved-job deletion protection, stale configuration and request serialization, primary/fallback selection, active-room non-rerouting, duplicate mappings, selected-map change during reservation and registry ownership.
 
-- Baseline 65/65 passed.
-- Two new sensor tests failed before the fix, passed afterward.
-- Post-fix 67/67 passed.
-- Final 70/70 passed (65 previous + 2 sensor + 3 asset tests).
-- Python AST and compile checks; JSON and YAML parsing with duplicate-key rejection; PNG decoding, CRCs and sizes; archive validation and exact baseline comparison.
+## Change inventory
+
+- 22 of 38 original files byte-identical; 16 updated; 4 new; no deletions. 42 files total.
+- New production modules: `room_config.py`, `registry.py`; new tests: `test_room_management.py`, `test_room_registry.py`.
+- Existing approved PNG assets unchanged. `optimizer.py` and `adapters/dreame.py` unchanged.
 
 ## Safety and limitations
 
-The active-batch sensor no longer hands out live mutable queue references. No changes were made to dispatch cadence, existing permissions, persistent storage, command logic or cleaning policy. Existing simulated failure/restart tests continue to pass. No full vulnerability audit, real HA runtime, frontend rendering, Dreame hardware test, or Marketplace approval was performed. The dark-mode wordmark is a white-backed variant chosen to preserve brand colors. The approved icon's original light background is retained, not made transparent. Other integrations' devices are not rebranded. Existing limitations documented in README remain in effect.
+Tests use isolated HA doubles, not an installed Home Assistant instance. GUI selectors, device registry lifecycle and real Dreame attribute variants still need live verification. This is not a full security audit. Direct service authorization remains unchanged. A manual mapping without map metadata depends on the active map; identical identifiers after a map rebuild cannot reliably be detected. No automatic map change or cleaning completion confirmation; no Matter or separate vacuum/mop modes. Fallback is deterministic, not global fleet optimization. If options are not applied after a runtime freeze, reload manually. Back up before installing and keep dispatch disabled until mappings are checked. Do not remove the integration during upgrade.
 
-## External implementation references
+## External API review
 
-- https://contributors.home-assistant.io/blog/2026/02/24/brands-proxy-api/
-- https://contributors.home-assistant.io/core/integrations/brands/
-- https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts (device header logo and integration icon)
-- https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/storage.py (review of storage semantics)
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/dreame/const.py
+- https://contributors.home-assistant.io/core/entities/registry/
+- https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
+
+Source review is not proof of compatibility with the user's installed versions.

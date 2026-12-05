@@ -4,6 +4,7 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN, PLATFORMS
 from .manager import Manager
 from .services import async_setup_services
+from .registry import reconcile_removed_rooms
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -16,6 +17,7 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     manager = Manager(hass, entry, entry.options.get('rooms', entry.data['rooms']))
     await manager.load()
+    reconcile_removed_rooms(hass, entry, manager)
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     manager.start()
