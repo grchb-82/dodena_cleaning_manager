@@ -1,6 +1,7 @@
 from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
+from .model import waiting_since
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -33,7 +34,7 @@ class QueueSensor(ManagerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        pending = {key: {'name': self.manager.rooms[key]['name'], 'requested_at': room['pending']['at'], 'vacuum': self.manager.rooms[key]['vacuum'], 'segment': self.manager.rooms[key]['segment']} for key, room in self.manager.state['rooms'].items() if key in self.manager.rooms and room['pending']}
+        pending = {key: {'name': self.manager.rooms[key]['name'], 'requested_at': room['pending']['at'], 'waiting_since': waiting_since(room['pending']), 'urgent': room['pending'].get('urgent', False), 'vacuum': self.manager.rooms[key]['vacuum'], 'segment': self.manager.rooms[key]['segment']} for key, room in self.manager.state['rooms'].items() if key in self.manager.rooms and room['pending']}
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot']}
 
 

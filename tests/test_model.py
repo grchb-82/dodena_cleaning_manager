@@ -66,7 +66,7 @@ class ModelTests(unittest.TestCase):
         m.request(self.s, 'a', LATER)
         pending = deepcopy(self.s['rooms']['a']['pending'])
         m.resolve(self.s, 'vacuum.one', batch['id'], [], LATER)
-        self.assertEqual(self.s['rooms']['a']['pending'], pending)
+        self.assertEqual(self.s['rooms']['a']['pending'], dict(pending, queued_at=NOW))
 
     def test_stale_batch_refused(self):
         batch = self.reserve('a')

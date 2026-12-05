@@ -18,6 +18,18 @@ test_silent_store_failure_before_reservation (test_manager.ManagerTests.test_sil
 test_silent_store_failure_on_reservation (test_manager.ManagerTests.test_silent_store_failure_on_reservation) ... ok
 test_unload_stops_new_mutations (test_manager.ManagerTests.test_unload_stops_new_mutations) ... ok
 test_wrong_minute_and_delayed_callback (test_manager.ManagerTests.test_wrong_minute_and_delayed_callback) ... ok
+test_early_room_reserved_in_same_call (test_manager.OptimizationManagerTests.test_early_room_reserved_in_same_call) ... ok
+test_early_room_rolled_back_if_not_sent (test_manager.OptimizationManagerTests.test_early_room_rolled_back_if_not_sent) ... ok
+test_invalid_policy_fails_closed (test_manager.OptimizationManagerTests.test_invalid_policy_fails_closed) ... ok
+test_invalid_urgent_type_rejected (test_manager.OptimizationManagerTests.test_invalid_urgent_type_rejected) ... ok
+test_mapping_mutated_in_place_during_reservation (test_manager.OptimizationManagerTests.test_mapping_mutated_in_place_during_reservation) ... ok
+test_maximum_batch_size_does_not_drop_jobs (test_manager.OptimizationManagerTests.test_maximum_batch_size_does_not_drop_jobs) ... ok
+test_policy_change_during_reservation_prevents_send (test_manager.OptimizationManagerTests.test_policy_change_during_reservation_prevents_send) ... ok
+test_robot_specific_policy (test_manager.OptimizationManagerTests.test_robot_specific_policy) ... ok
+test_three_rooms_across_windows_one_command (test_manager.OptimizationManagerTests.test_three_rooms_across_windows_one_command) ... ok
+test_urgent_still_blocked_by_robot (test_manager.OptimizationManagerTests.test_urgent_still_blocked_by_robot) ... ok
+test_urgent_waits_for_half_hour (test_manager.OptimizationManagerTests.test_urgent_waits_for_half_hour) ... ok
+test_wait_survives_reload (test_manager.OptimizationManagerTests.test_wait_survives_reload) ... ok
 test_active_blocks_robot (test_model.ModelTests.test_active_blocks_robot) ... ok
 test_active_room_no_automatic_followup (test_model.ModelTests.test_active_room_no_automatic_followup) ... ok
 test_cancel_does_not_fake_success (test_model.ModelTests.test_cancel_does_not_fake_success) ... ok
@@ -31,8 +43,28 @@ test_oldest_first (test_model.ModelTests.test_oldest_first) ... ok
 test_partial_completion (test_model.ModelTests.test_partial_completion) ... ok
 test_restart_roundtrip (test_model.ModelTests.test_restart_roundtrip) ... ok
 test_stale_batch_refused (test_model.ModelTests.test_stale_batch_refused) ... ok
+test_area_releases_independently_of_count (test_optimizer.OptimizerTests.test_area_releases_independently_of_count) ... ok
+test_cap_uses_deadline_then_urgency_and_keeps_remaining (test_optimizer.OptimizerTests.test_cap_uses_deadline_then_urgency_and_keeps_remaining) ... ok
+test_default_collects_until_three_rooms (test_optimizer.OptimizerTests.test_default_collects_until_three_rooms) ... ok
+test_disabled_policy_legacy (test_optimizer.OptimizerTests.test_disabled_policy_legacy) ... ok
+test_expired_jobs_ordered_by_deadline_not_urgency (test_optimizer.OptimizerTests.test_expired_jobs_ordered_by_deadline_not_urgency) ... ok
+test_failed_urgent_requeue_retains_age_and_urgency (test_optimizer.OptimizerTests.test_failed_urgent_requeue_retains_age_and_urgency) ... ok
+test_failed_without_followup_preserves_urgent_flag (test_optimizer.OptimizerTests.test_failed_without_followup_preserves_urgent_flag) ... ok
+test_invalid_policy_rejected (test_optimizer.OptimizerTests.test_invalid_policy_rejected) ... ok
+test_legacy_config_and_integer_validation (test_optimizer.OptimizerTests.test_legacy_config_and_integer_validation) ... ok
+test_longer_room_override (test_optimizer.OptimizerTests.test_longer_room_override) ... ok
+test_lookahead_excludes_cancelled_unmapped_other_and_disabled (test_optimizer.OptimizerTests.test_lookahead_excludes_cancelled_unmapped_other_and_disabled) ... ok
+test_lookahead_never_creates_a_batch_from_nothing (test_optimizer.OptimizerTests.test_lookahead_never_creates_a_batch_from_nothing) ... ok
+test_lookahead_only_fills_a_released_batch (test_optimizer.OptimizerTests.test_lookahead_only_fills_a_released_batch) ... ok
+test_lookahead_respects_cap (test_optimizer.OptimizerTests.test_lookahead_respects_cap) ... ok
+test_malformed_policy_mapping_rejected (test_optimizer.OptimizerTests.test_malformed_policy_mapping_rejected) ... ok
+test_robot_and_unmapped_isolation (test_optimizer.OptimizerTests.test_robot_and_unmapped_isolation) ... ok
+test_room_specific_deadline (test_optimizer.OptimizerTests.test_room_specific_deadline) ... ok
+test_unknown_area_does_not_inflate_total (test_optimizer.OptimizerTests.test_unknown_area_does_not_inflate_total) ... ok
+test_urgent_upgrade_does_not_replace_request (test_optimizer.OptimizerTests.test_urgent_upgrade_does_not_replace_request) ... ok
+test_wait_boundary_and_oldest_deadline (test_optimizer.OptimizerTests.test_wait_boundary_and_oldest_deadline) ... ok
 
 ----------------------------------------------------------------------
-Ran 33 tests in 0.063s
+Ran 65 tests in 0.161s
 
 OK

@@ -9,7 +9,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model
+from . import model, optimizer
 from .const import DOMAIN
 from .adapters.dreame import DreameAdapter
 
@@ -22,7 +22,8 @@ def utcnow():
 
 class Manager:
     def __init__(self, hass, entry, rooms):
-        self.hass, self.entry, self.rooms = hass, entry, rooms
+        self.hass, self.entry, self.rooms = hass, entry, deepcopy(rooms)
+        self.policies = deepcopy(entry.options.get('batch_policies', {}))
         self.store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}', atomic_writes=True)
         self.lock = asyncio.Lock()
         self.signal = f'{DOMAIN}_{entry.entry_id}'
@@ -74,10 +75,12 @@ class Manager:
             await self.commit(state)
             return result
 
-    async def request(self, key):
+    async def request(self, key, urgent=False):
         if key not in self.rooms:
             raise HomeAssistantError(f'Unknown room: {key}')
-        await self.mutate(lambda state: model.request(state, key, utcnow()))
+        if type(urgent) is not bool:
+            raise HomeAssistantError('Urgency must be a boolean')
+        await self.mutate(lambda state: model.request(state, key, utcnow(), urgent))
 
     async def cancel(self, key):
         if key not in self.rooms:
@@ -115,7 +118,8 @@ class Manager:
 
     def configuration_is_current(self):
         """Avoid dispatching stale mappings during an options-flow reload."""
-        return self.rooms == self.entry.options.get('rooms', self.entry.data['rooms'])
+        return (self.rooms == self.entry.options.get('rooms', self.entry.data['rooms'])
+                and self.policies == self.entry.options.get('batch_policies', {}))
 
     async def tick(self, now):
         # One persisted dispatch window; no catch-up on restart and no manual bypass.
@@ -143,8 +147,23 @@ class Manager:
                 if len(set(mapped_segments)) != len(mapped_segments):
                     _LOGGER.error('Duplicate segment mapping for %s; skipping', robot)
                     continue
+                requested_at = utcnow()
+                try:
+                    plan = optimizer.plan_batch(self.state, self.rooms, robot, keys,
+                                                requested_at, self.policies)
+                except ValueError:
+                    _LOGGER.exception('Invalid batch policy for %s; skipping', robot)
+                    continue
+                if not plan.pending:
+                    continue
+                before_reservation = self.state
                 state = deepcopy(self.state)
-                batch = model.reserve(state, self.rooms, robot, keys, utcnow())
+                for key in plan.early:
+                    model.request(state, key, requested_at)
+                batch = model.reserve(state, self.rooms, robot,
+                                      plan.pending + plan.early, requested_at)
+                batch['release_reason'] = plan.reason
+                batch['early_rooms'] = list(plan.early)
                 await self.commit(state)  # Durable before external side effect.
                 # Saving yields control; the device may have started elsewhere.
                 # No command was attempted yet, so restoring the jobs is safe.
@@ -154,6 +173,8 @@ class Manager:
                         or not self.adapter.ready(robot)):
                     state = deepcopy(self.state)
                     model.resolve(state, robot, batch['id'], [], utcnow())
+                    for key in plan.early:
+                        state['rooms'][key] = before_reservation['rooms'][key]
                     await self.commit(state)
                     continue
                 try:

@@ -7,6 +7,13 @@ from homeassistant.helpers import selector, entity_registry as er
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME, DEFAULT_ROOMS
 from .model import in_flight
+from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
+
+
+def number_selector(minimum, maximum):
+    """Use a serializable HA number selector; validate integers on submit."""
+    return selector.NumberSelector(selector.NumberSelectorConfig(
+        min=minimum, max=maximum, step=1, mode=selector.NumberSelectorMode.BOX))
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -31,7 +38,45 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         return deepcopy(self.config_entry.options.get('rooms', self.config_entry.data['rooms']))
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id='init', menu_options=['add', 'edit'] if self.rooms else ['add'])
+        menu = ['add', 'edit'] if self.rooms else ['add']
+        if self.robots:
+            menu.append('batch_robot')
+        return self.async_show_menu(step_id='init', menu_options=menu)
+
+    @property
+    def robots(self):
+        return sorted({room['vacuum'] for room in self.rooms.values() if room['vacuum']})
+
+    async def async_step_batch_robot(self, user_input=None):
+        if user_input is not None:
+            if user_input['robot'] not in self.robots:
+                return await self.async_step_init()
+            self.robot = user_input['robot']
+            return await self.async_step_batch_policy()
+        return self.async_show_form(step_id='batch_robot', data_schema=vol.Schema({
+            vol.Required('robot'): vol.In(self.robots),
+        }))
+
+    async def async_step_batch_policy(self, user_input=None):
+        if self.robot not in self.robots:
+            return await self.async_step_init()
+        policies = deepcopy(self.config_entry.options.get('batch_policies', {}))
+        current = {**DEFAULT_POLICY, **policies.get(self.robot, {})}
+        errors = {}
+        if user_input is not None:
+            try:
+                policies[self.robot] = user_input
+                policies[self.robot] = policy_for(policies, self.robot)
+            except ValueError:
+                errors['base'] = 'invalid_policy'
+            else:
+                return self.async_create_entry(data={**self.config_entry.options, 'batch_policies': policies})
+        schema = {vol.Required('enabled'): bool, vol.Required('allow_urgent'): bool}
+        for field, bounds in POLICY_LIMITS.items():
+            schema[vol.Required(field)] = number_selector(*bounds)
+        return self.async_show_form(step_id='batch_policy',
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), current if user_input is None else user_input),
+            errors=errors)
 
     async def async_step_add(self, user_input=None):
         return await self.room_form('add', None, user_input)
@@ -58,15 +103,24 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         if user_input is not None:
             name = user_input['name'].strip()
             robot = user_input.get('vacuum') or ''
-            segment = int(user_input['segment'])
+            try:
+                segment = integer(user_input['segment'], 0, 255)
+                area = integer(user_input['area'], 0, 10000)
+                max_wait = integer(user_input['max_wait_hours'], 0, 720)
+            except ValueError:
+                errors['base'] = 'invalid_number'
+                segment = 0
             new_key = key or slugify(name)
             registry = er.async_get(self.hass)
             entity = registry.async_get(robot) if robot else None
-            if not name or not new_key or new_key == 'manager' or (key is None and new_key in rooms):
+            if errors:
+                pass
+            elif not name or not new_key or new_key == 'manager' or (key is None and new_key in rooms):
                 errors['name'] = 'invalid_name'
             elif bool(robot) != bool(segment):
                 errors['base'] = 'mapping_pair'
-            elif robot and (not entity or entity.platform != 'dreame_vacuum'):
+            elif robot and (not robot.startswith('vacuum.') or not entity
+                            or entity.platform != 'dreame_vacuum'):
                 errors['vacuum'] = 'not_dreame'
             elif (key and (robot, segment) != (old['vacuum'], old['segment'])
                   and self.mapping_is_locked(key)):
@@ -74,12 +128,15 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             elif robot and any(k != key and v['vacuum'] == robot and v['segment'] == segment for k, v in rooms.items()):
                 errors['segment'] = 'duplicate_segment'
             else:
-                rooms[new_key] = {'name': name, 'vacuum': robot, 'segment': segment}
+                rooms[new_key] = {'name': name, 'vacuum': robot, 'segment': segment,
+                                  'area': area, 'max_wait_hours': max_wait}
                 return self.async_create_entry(data={**self.config_entry.options, 'rooms': rooms})
         schema = vol.Schema({vol.Required('name', default=old.get('name', '')): str,
             vol.Optional('vacuum'): selector.EntitySelector(selector.EntitySelectorConfig(domain='vacuum')),
-            vol.Required('segment', default=old.get('segment', 0)): vol.All(vol.Coerce(int), vol.Range(min=0, max=255))})
-        suggested = dict(old)
+            vol.Required('segment', default=old.get('segment', 0)): number_selector(0, 255),
+            vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
+            vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720)})
+        suggested = {'area': 0, 'max_wait_hours': 0, **old}
         suggested.update(user_input or {})
         if not suggested.get('vacuum'):
             suggested.pop('vacuum', None)

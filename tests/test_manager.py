@@ -78,7 +78,8 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.rooms = deepcopy(ROOMS)
         self.hass = SimpleNamespace(state=CoreState.running, states=Mock())
         self.hass.states.get.return_value = SimpleNamespace(state='docked')
-        self.entry = SimpleNamespace(entry_id='test', data={'rooms': self.rooms}, options={})
+        self.entry = SimpleNamespace(entry_id='test', data={'rooms': self.rooms}, options={'batch_policies': {
+            robot: {'enabled': False} for robot in ('vacuum.one', 'vacuum.two')}})
         self.m = self.mod.Manager(self.hass, self.entry, self.rooms)
         self.m.adapter = SimpleNamespace(ready=Mock(return_value=True), send=AsyncMock())
         await self.m.load()
@@ -152,6 +153,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_duplicate_mapping_even_if_other_room_not_due(self):
         self.rooms['b']['segment'] = 1
+        self.m.rooms['b']['segment'] = 1
         await self.request('a')
         with self.assertLogs(self.mod._LOGGER, level='ERROR'):
             await self.m.tick(SLOT)
@@ -267,3 +269,142 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
                 await self.m.interval('a', value)
         await self.m.interval('a', 720)
         self.assertEqual(self.m.state['rooms']['a']['interval'], 720)
+
+
+class OptimizationManagerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.mod, self.clock = load_manager()
+        self.rooms = deepcopy(ROOMS)
+        self.rooms['d'] = {'vacuum': 'vacuum.one', 'segment': 3}
+        self.hass = SimpleNamespace(state=CoreState.running, states=Mock())
+        self.hass.states.get.return_value = SimpleNamespace(state='docked')
+        self.entry = SimpleNamespace(entry_id='test', data={'rooms': self.rooms}, options={})
+        self.m = self.mod.Manager(self.hass, self.entry, self.rooms)
+        self.m.adapter = SimpleNamespace(ready=Mock(return_value=True), send=AsyncMock())
+        await self.m.load()
+        await self.m.enable(True)
+
+    def policy(self, **kwargs):
+        self.entry.options['batch_policies'] = {'vacuum.one': kwargs}
+        self.m.policies = deepcopy(self.entry.options['batch_policies'])
+
+    async def tick(self, hours=0, minutes=0):
+        now = SLOT + timedelta(hours=hours, minutes=minutes)
+        self.clock.utcnow.return_value = now
+        await self.m.tick(now)
+
+    async def test_three_rooms_across_windows_one_command(self):
+        await self.m.request('a')
+        await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        await self.m.request('b')
+        await self.tick(hours=1)
+        self.m.adapter.send.assert_not_awaited()
+        await self.m.request('d')
+        await self.tick(hours=2)
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1, 2, 3])
+        self.assertEqual(self.m.state['active']['vacuum.one']['release_reason'], 'rooms')
+
+    async def test_wait_survives_reload(self):
+        await self.m.request('a')
+        await self.tick()
+        await self.m.load()
+        await self.tick(hours=3)
+        self.m.adapter.send.assert_not_awaited()
+        await self.tick(hours=4)
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1])
+
+    async def test_urgent_waits_for_half_hour(self):
+        await self.m.request('a', urgent=True)
+        await self.tick(minutes=1)
+        self.m.adapter.send.assert_not_awaited()
+        await self.tick(hours=1)
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1])
+
+    async def test_urgent_still_blocked_by_robot(self):
+        await self.m.request('a', urgent=True)
+        self.m.adapter.ready.return_value = False
+        await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        self.assertTrue(self.m.state['rooms']['a']['pending']['urgent'])
+        self.m.adapter.ready.return_value = True
+        await self.tick(hours=1)
+        self.m.adapter.send.assert_awaited_once()
+
+    async def test_robot_specific_policy(self):
+        self.policy(min_rooms=1)
+        await self.m.request('a')
+        await self.m.request('c')
+        await self.tick()
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1])
+        self.assertIsNotNone(self.m.state['rooms']['c']['pending'])
+
+    async def test_policy_change_during_reservation_prevents_send(self):
+        self.policy(min_rooms=1)
+        await self.m.request('a')
+        def change_policy(data):
+            if data['active']:
+                self.entry.options['batch_policies']['vacuum.one']['min_rooms'] = 3
+        self.m.store.on_save = change_policy
+        await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        self.assertIsNotNone(self.m.state['rooms']['a']['pending'])
+        self.assertFalse(self.m.state['active'])
+
+    async def test_early_room_rolled_back_if_not_sent(self):
+        self.policy(min_rooms=1, lookahead_hours=2)
+        await self.m.request('a')
+        await self.m.interval('b', 3)
+        await self.m.mutate(lambda state: state['rooms']['b'].update(
+            last_success=(SLOT - timedelta(hours=2)).isoformat()))
+        old = deepcopy(self.m.state['rooms']['b'])
+        self.m.adapter.ready.side_effect = [True, False]
+        await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        self.assertEqual(self.m.state['rooms']['b'], old)
+        self.assertIsNotNone(self.m.state['rooms']['a']['pending'])
+
+    async def test_early_room_reserved_in_same_call(self):
+        self.policy(min_rooms=1, lookahead_hours=2)
+        await self.m.request('a')
+        await self.m.interval('b', 3)
+        await self.m.mutate(lambda state: state['rooms']['b'].update(
+            last_success=(SLOT - timedelta(hours=2)).isoformat()))
+        await self.tick()
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1, 2])
+        self.assertEqual(self.m.state['active']['vacuum.one']['early_rooms'], ['b'])
+        self.assertEqual(self.m.state['rooms']['b']['last_success'], (SLOT - timedelta(hours=2)).isoformat())
+
+    async def test_maximum_batch_size_does_not_drop_jobs(self):
+        self.policy(min_rooms=2, max_rooms=2)
+        for key in ('a', 'b', 'd'):
+            await self.m.request(key)
+        await self.tick()
+        self.m.adapter.send.assert_awaited_once_with('vacuum.one', [1, 2])
+        self.assertIsNotNone(self.m.state['rooms']['d']['pending'])
+
+    async def test_invalid_policy_fails_closed(self):
+        self.policy(min_rooms=0)
+        await self.m.request('a', urgent=True)
+        with self.assertLogs(self.mod._LOGGER, level='ERROR'):
+            await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        self.assertIsNotNone(self.m.state['rooms']['a']['pending'])
+
+    async def test_invalid_urgent_type_rejected(self):
+        for value in (1, 'true', None):
+            with self.assertRaises(HomeAssistantError):
+                await self.m.request('a', urgent=value)
+        self.assertIsNone(self.m.state['rooms']['a']['pending'])
+
+    async def test_mapping_mutated_in_place_during_reservation(self):
+        self.policy(min_rooms=1)
+        await self.m.request('a')
+        def change_mapping(data):
+            if data['active']:
+                self.entry.data['rooms']['a']['segment'] = 7
+        self.m.store.on_save = change_mapping
+        await self.tick()
+        self.m.adapter.send.assert_not_awaited()
+        self.assertIsNotNone(self.m.state['rooms']['a']['pending'])
+        self.assertFalse(self.m.state['active'])

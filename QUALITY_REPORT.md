@@ -1,46 +1,52 @@
-# Prüfprotokoll / Quality report — 0.1.1
+# Quality and security report – v0.1.2
 
-## Basis und Vorgehen
+## Scope and baseline
 
-Ausgangsbasis: bereitgestelltes ZIP `dodena_cleaning_manager_v0.1.0.zip`. Vor Änderungen wurden sämtliche ursprünglichen Quellmodule, Konfigurationen, Übersetzungen, README und Tests gelesen. Ziel ist eine gezielte Wartung, kein Funktionsumbau. Keine Änderung der Domain, Entitäts-IDs, Raum-IDs, gespeicherten Datenstruktur oder Dreame-Adapter-Schnittstelle.
+The exact delivered `dodena_cleaning_manager_v0.1.1.zip` was extracted as the development baseline. The original 33 local tests passed before modifications. The work deliberately retains the original architecture, storage version, domain, room identifiers and entity unique IDs. The model temperature is not adjustable here; the requested 0.1 is treated as guidance for conservative development.
 
-Die gewünschte Temperatur 0,1 diente als Orientierung für konservatives Vorgehen; ein Modellparameter wurde nicht gesetzt oder gemessen.
+## Review before changing each component
 
-## Befunde und gezielte Korrekturen
+| Component | Review finding and change |
+|---|---|
+| `model.py` | Failed batches merged into a newer pending job previously lost their original waiting age. Preserve it separately, keeping the newer ID and request timestamp; preserve urgency on retry. Duplicate urgency upgrades do not replace the job. Sort by actual timestamp. |
+| `manager.py` | The old guard compared potentially aliased room mappings. Take a deep snapshot and verify both room and batch-policy snapshots before sending. Insert the planner before durable reservation, record release reason, and restore early rooms if no command was attempted. Preserve existing shutdown/readback and timeout behavior. |
+| `config_flow.py` | Existing integer coercion could silently truncate fractional segment IDs. Replace numeric inputs with HA number selectors and explicit whole-number checks. Add only the necessary per-robot and per-room settings; preserve unrelated options. |
+| `optimizer.py` | New pure module: validated defaults, independent robot policies, release criteria, priority ordering, cap and optional lookahead. No side effects or HA dependencies. |
+| `services.py` / `services.yaml` | Add optional urgency flag with default false; existing admin authorization and action names remain. |
+| `sensor.py` | Add waiting age and urgency to the existing queue attributes; existing entity IDs remain unchanged. |
+| `translations/*.json` | Add matching DE/EN labels and validation errors for new options. |
+| `manifest.json` | Version bump only. |
+| Tests and documentation | Adapt previous coordinator test fixture to explicitly disable optimization so it continues testing the legacy dispatch safeguards; update the failed-followup assertion to cover preserved original queue age. Add new cases and release materials. |
 
-| Baustein | Befund vor Änderung | Korrektur / zweite Prüfung |
-| --- | --- | --- |
-| `manager.py` | Verzögerte Zeittrigger und mehrfach eingehende Slots nicht streng begrenzt; Zustand nur vor Speichervorgang geprüft | Absolute Slot-Vergleiche, Prüfung der aktuellen Minute und erneute Freigabe vor Geräteaktion; Tests für Wiederholung, parallele Trigger, Sommerzeitfaltung, verspätete Aufrufe und Zustandswechsel |
-| `manager.py` | HA Store kann Schreibfehler intern abfangen und beim Shutdown verzögert schreiben | Atomare Schreibvorgänge, Rücklesen und Vergleich, Abbruch beim Shutdown; Tests vor/nach Geräteaktion und Neustart |
-| `manager.py` | Doppelte Segment-ID wurde nur in der aktuellen Warteschlange gesucht | Prüfung aller dem Roboter zugeordneten Räume; Test mit nicht wartendem Duplikat |
-| `manager.py`, `config_flow.py` | Aktive Raumzuordnungen konnten geändert werden; Reload-Fenster konnte alte Zuordnung verwenden | Aktive Zuordnung sperren und aktuelle Konfiguration vor Versand prüfen; Koordinator-Test für geänderte Zuordnung; echter GUI-Test ausstehend |
-| `__init__.py`, neues `services.py` | Aktionsregistrierung war an geladene Instanz gebunden; integrationsweite Befehle ohne explizite Benutzerprüfung | Einmalige Registrierung, genau eine geladene Instanz, HA-Admin-Registrierung, strikte Liste für Abschluss; Dokumentations-/Quellcodeprüfung, HA-Authentifizierungstest ausstehend |
-| `__init__.py` | Scheduler konnte während Entladen der Plattformen noch auslösen | Koordinator vor Plattformen stoppen und bei fehlgeschlagenem Entladen wieder starten; Stop-Verhalten mit Testdoubles geprüft |
-| `manager.py` | Ungültige Intervalltypen nicht sauber abgefangen | Typ-/Bereichsprüfung und Regressionstest |
-| Manifest, README, Übersetzungen | Version und Fehlermeldung müssen konsistent sein | Nur notwendige Metadaten-/Textänderungen |
+The Dreame adapter, entry lifecycle, constants, shared entity class, buttons, switches, interval entities, binary sensors, HACS metadata, GitHub workflow and gitignore were reviewed and left byte-identical.
 
-## Erster Crosscheck und erneute Prüfung
+## Crosscheck and corrections
 
-- 13 ursprüngliche Modelltests bestanden unverändert.
-- 20 zusätzliche Koordinator-Tests mit isolierten Home-Assistant-Testdoubles bestanden (33 insgesamt).
-- Ein lokaler Hilfsskript-Syntaxfehler beim Erweitern der Tests wurde korrigiert; abschließende Tests prüfen den tatsächlich gepackten Stand.
-- Die reale HA-Storage-Implementierung wurde zusätzlich geprüft: protokollierte `WriteError` werden nicht zwingend an den Aufrufer weitergereicht. Deshalb wurde nach dem ersten Review die Rückleseprüfung ergänzt und mit simulierten stillen Schreibfehlern vor Reservierung, bei Reservierung und nach Geräteaktion geprüft.
-- Python-Syntax/AST, JSON, YAML, Übersetzungsschlüssel und Archivintegrität werden abschließend lokal geprüft.
-- Vergleich mit dem originalen ZIP: 13 von 20 ursprünglichen Dateien sind bytegenau unverändert (inkl. Modell, Dreame-Adapter, aller Entity-Plattformen, HACS-Metadaten und ursprünglicher Tests).
+1. Baseline: all 33 previous local tests passed.
+2. Initial implementation: original test suite exposed expected differences due to default batching (no single-room immediate dispatch) and the intentional retry-age correction; the old tests also assumed room mapping aliasing. Correct the fixture to select legacy mode, preserve its original safety assertions, and assert the new retry metadata. All 33 scenarios pass again.
+3. Source review: use HA's serializable `NumberSelector` rather than a custom schema validator that may not render in the options flow. Validate integer boundaries on submit and in the pure policy module. Recheck urgency, per-room deadlines, cap, early-room rollback, stale policy/mapping and malformed policy rejection.
+4. Re-run the expanded suite: 65 tests pass (13 model scenarios, 20 original coordinator scenarios, 20 pure optimizer tests and 12 new coordinator tests). No tests skipped. Validate Python compilation, strict JSON/YAML duplicate-key checks, DE/EN translation-key parity, version consistency and package contents. Re-run tests from freshly extracted release ZIP.
 
-## Referenzen der API-Prüfung
+## Safety coverage
 
-- https://dv.tasshack.com/guide/services/vacuum-services
-- https://contributors.home-assistant.io/core/integrations/actions/
-- https://contributors.home-assistant.io/core/integrations/options-flow/
-- https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/helpers/storage.py
-- https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/helpers/event.py
-- https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/helpers/service.py
+- No new network clients, external dependencies, credentials, subprocess or dynamic evaluation in the integration. The adapter is byte-identical.
+- Direct integration actions still use HA admin-service registration. New urgency is validated and cannot bypass the time window, robot readiness, global dispatch switch, active reservation, storage verification or stale-option guards.
+- Duplicate room requests do not create duplicate jobs. Invalid policy values (including malformed mappings, booleans in numeric fields, fractions and NaN) fail closed; an invalid policy skips that robot.
+- Existing regression coverage includes busy/unavailable robots, duplicate segments, delayed callbacks, DST, concurrent ticks, silent storage failures, uncertain service errors, stale completions and restart recovery.
+- Added cases cover independent robots, preserving waiting time across reloads, prioritizing overdue work, limits, area, urgent upgrades, rollback of unattempted speculative rooms and options mutations during persistence.
 
-Quellcode der HA-Entwicklungsversion ist eine Referenz, kein Nachweis der Laufzeitkompatibilität mit jeder veröffentlichten HA-Version.
+## Source verification and limitations
 
-## Offene Prüfungen / Freigabegrenzen
+- Dreame action documentation: https://dv.tasshack.com/guide/services/vacuum-services (Clean Room action supports a list of segments but not a direct cleaning-mode parameter).
+- HA options-flow documentation: https://contributors.home-assistant.io/core/integrations/options-flow/ (options flow reload and suggested values).
+- HA Store implementation reviewed: https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/helpers/storage.py (write failures may be logged; pending writes may be returned by load). Existing shutdown guard and readback kept. This is not a durability guarantee against hardware failure, power loss, or unrelated concurrent writes.
 
-Kein installiertes Home Assistant oder physischer Dreame-Roboter in der Testumgebung. Die 33 Tests ersetzen weder HA-Integrationstests noch HACS-/Marketplace-Validierung, echte Datenträger-Ausfalltests, eine umfassende Sicherheitsprüfung oder reale Robotertests. Autorisierungsintegration und GUI-Optionsflow wurden statisch gegen die HA-API geprüft, nicht in der HA-Laufzeit ausgeführt. Speichern und Lesen werden mit Testdoubles simuliert. Externe Befehle und Kartenwechsel können nicht ausgeschlossen werden. Keine automatische Erfolgserkennung; manuell bzw. extern verifizierter Abschluss bleibt erforderlich. Bei Neuinstallation bleibt Versand ausgeschaltet, bei Upgrade wird der bisherige Schalterzustand wiederhergestellt.
+The local environment has no Home Assistant runtime or voluptuous installation. Coordinator tests use HA and storage test doubles; the GUI, authorization behavior in a real HA instance, actual storage implementation, robot hardware and Marketplace installation were **not** executed. No measured water or mop-washing reduction is claimed. Actual cleaning success still requires manual or externally verified resolution. Separate mode-specific intervals, automatic map validation and Matter remain deferred. No independent external security audit was performed.
 
-**Vor Freigabe:** Backup erstellen; bestehende Entitäten und gespeicherte Aufträge prüfen; mit deaktiviertem Versand Raumzuordnungen testen; einen Sammelauftrag für zwei Segmente auf derselben Karte beobachten; Neustart bei wartendem und aktivem Auftrag prüfen; Abschluss bewusst bestätigen; nicht administrativen Aktionsaufruf verifizieren. Keine automatische Freigabe ohne diese Prüfungen.
+## Decisions and upgrade impact
+
+Default optimization is enabled for both new and existing robots (3 rooms / 4 hours / urgency allowed). Area and lookahead default to off; maximum size is unlimited. Global dispatch and room intervals retain their saved state. Legacy behavior is available by disabling optimization per robot. The maximum wait is a scheduled release threshold, not a hard completion deadline. Overdue work precedes newly urgent work, then earliest deadlines. The cap applies after release; area is based on the total eligible queue. Lookahead only supplements a released batch and does not change the robot cleaning mode. These choices favor fewer separate starts without speculative device settings changes.
+
+## Delivery
+
+Full repository ZIP contains 30 files: 12 unchanged from the 28-file baseline, 16 changed, and 2 new. `COMMIT_MESSAGES.md` contains proposed commit text (not pushed commits), `RELEASE_NOTES.md` contains English release notes, and `TEST_RESULTS.txt` contains the local test output. No live installation or GitHub push has been performed.

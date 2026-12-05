@@ -19,7 +19,8 @@
         "title": "Room management",
         "menu_options": {
           "add": "Add room",
-          "edit": "Edit room"
+          "edit": "Edit room",
+          "batch_robot": "Batch optimization per robot"
         }
       },
       "edit": {
@@ -33,7 +34,9 @@
         "data": {
           "name": "Room name",
           "vacuum": "Dreame vacuum",
-          "segment": "Segment ID (0 = unassigned)"
+          "segment": "Segment ID (0 = unassigned)",
+          "area": "Area (m², 0 = unknown)",
+          "max_wait_hours": "Maximum wait (h, 0 = robot default)"
         }
       },
       "room": {
@@ -41,7 +44,28 @@
         "data": {
           "name": "Room name",
           "vacuum": "Dreame vacuum",
-          "segment": "Segment ID (0 = unassigned)"
+          "segment": "Segment ID (0 = unassigned)",
+          "area": "Area (m², 0 = unknown)",
+          "max_wait_hours": "Maximum wait (h, 0 = robot default)"
+        }
+      },
+      "batch_robot": {
+        "title": "Select robot",
+        "data": {
+          "robot": "Robot"
+        }
+      },
+      "batch_policy": {
+        "title": "Batch optimization",
+        "description": "Dispatch only at XX:30 when released. 0 disables the area threshold, cap or lookahead.",
+        "data": {
+          "enabled": "Enable batch optimization",
+          "allow_urgent": "Allow urgent requests",
+          "min_rooms": "Minimum rooms",
+          "max_wait_hours": "Maximum wait (h)",
+          "min_area": "Minimum area (m², 0 = off)",
+          "max_rooms": "Maximum rooms (0 = unlimited)",
+          "lookahead_hours": "Lookahead (h, 0 = off)"
         }
       }
     },
@@ -50,7 +74,9 @@
       "mapping_pair": "Provide both robot and positive segment ID.",
       "not_dreame": "Select a robot from the Dreame integration.",
       "active_mapping": "Change the mapping only while the integration is loaded and the room has no active batch.",
-      "duplicate_segment": "This segment is already assigned to this robot."
+      "duplicate_segment": "This segment is already assigned to this robot.",
+      "invalid_policy": "Invalid policy. Maximum rooms must be 0 or at least the minimum room count.",
+      "invalid_number": "Only whole numbers within the specified limits are allowed."
     }
   },
   "entity": {

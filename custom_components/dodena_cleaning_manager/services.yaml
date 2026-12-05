@@ -8,6 +8,13 @@ request_cleaning:
       example: kuche
       selector:
         text:
+    urgent:
+      name: Dringend
+      description: Gibt den Raum beim nächsten regulären Sammeltermin frei, falls erlaubt.
+      default: false
+      selector:
+        boolean:
+          {}
 cancel_request:
   name: Wartenden Auftrag stornieren
   description: Storniert nur den wartenden Auftrag, nicht die laufende Reinigung.

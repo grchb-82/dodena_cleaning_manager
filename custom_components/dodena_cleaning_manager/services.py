@@ -20,7 +20,7 @@ def loaded_manager(hass):
 def async_setup_services(hass):
     """Register once; actions remain discoverable while the entry is unloaded."""
     async def request(call):
-        await loaded_manager(hass).request(call.data['room'])
+        await loaded_manager(hass).request(call.data['room'], call.data['urgent'])
 
     async def cancel(call):
         await loaded_manager(hass).cancel(call.data['room'])
@@ -30,7 +30,7 @@ def async_setup_services(hass):
             call.data['robot'], call.data['batch_id'], call.data['successful_rooms'])
 
     room_schema = vol.Schema({vol.Required('room'): cv.string})
-    async_register_admin_service(hass, DOMAIN, 'request_cleaning', request, room_schema)
+    async_register_admin_service(hass, DOMAIN, 'request_cleaning', request, room_schema.extend({vol.Optional('urgent', default=False): bool}))
     async_register_admin_service(hass, DOMAIN, 'cancel_request', cancel, room_schema)
     async_register_admin_service(hass, DOMAIN, 'resolve_batch', resolve, vol.Schema({
         vol.Required('robot'): cv.entity_id,

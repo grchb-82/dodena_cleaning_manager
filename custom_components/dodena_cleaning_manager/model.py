@@ -17,11 +17,21 @@ def in_flight(state, key):
     return any(key in batch['jobs'] for batch in state['active'].values())
 
 
-def request(state, key, now):
+def waiting_since(job):
+    """Original queue age, including a failed earlier attempt."""
+    return job.get('queued_at', job['at'])
+
+
+def request(state, key, now, urgent=False):
     room = state['rooms'][key]
     if room['pending'] is not None:
+        if urgent and not room['pending'].get('urgent', False):
+            room['pending']['urgent'] = True
+            return True
         return False
     room['pending'] = {'id': uuid4().hex, 'at': now}
+    if urgent:
+        room['pending']['urgent'] = True
     room['last_request'] = now
     return True
 
@@ -58,7 +68,7 @@ def groups(state, rooms):
         if robot and config['segment'] > 0 and job and not in_flight(state, key) and robot not in state['active']:
             result.setdefault(robot, []).append(key)
     for keys in result.values():
-        keys.sort(key=lambda key: state['rooms'][key]['pending']['at'])
+        keys.sort(key=lambda key: datetime.fromisoformat(waiting_since(state['rooms'][key]['pending'])))
     return result
 
 
@@ -84,5 +94,16 @@ def resolve(state, robot, batch_id, successful, now):
         if key in successful:
             room['last_success'] = now
         elif room['pending'] is None:
-            room['pending'] = {'id': job['id'], 'at': job['at']}
+            # Keep all queue metadata, but never leak the reserved segment.
+            room['pending'] = {k: v for k, v in job.items() if k != 'segment'}
+        else:
+            # Keep the newer request ID and timestamp, but not at the expense
+            # of the older failed request's deadline or urgency.
+            pending = room['pending']
+            oldest = min((waiting_since(job), waiting_since(pending)),
+                         key=datetime.fromisoformat)
+            if oldest != pending['at']:
+                pending['queued_at'] = oldest
+            if job.get('urgent', False):
+                pending['urgent'] = True
     del state['active'][robot]

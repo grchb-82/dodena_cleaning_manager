@@ -1,36 +1,46 @@
-# Suggested Git commit messages
+# Suggested commit messages – v0.1.2
 
-These are proposed messages, not commits already created or pushed.
+These are proposed commit messages, not commits already pushed to GitHub. All files are included in the repository ZIP.
 
-## Recommended single commit
-
-```text
-fix: harden cleaning batch dispatch and persistence
-
-- Restrict batch dispatch to the current local XX:30 window
-- Verify atomic storage writes and recheck robot readiness before dispatch
-- Protect active room mappings and stop dispatch during reload or unload
-- Register admin-only domain actions and validate loaded entry and inputs
-- Add coordinator regression tests and repository CI
-- Bump version to 0.1.1 and document release limitations
-```
-
-## Optional split commits
+## 1. Fix existing queue and configuration behavior
 
 ```text
-fix: enforce dispatch window and verify persisted batch reservation
+fix: preserve retry deadlines and guard against stale room mappings
+
+Keep the original waiting time when a failed batch overlaps a newer pending
+request without replacing the new request ID. Snapshot room configuration so
+in-place option changes cannot bypass the pre-dispatch consistency check.
+Reject fractional segment IDs rather than silently truncating them.
+```
+
+## 2. Add configurable batching
+
+```text
+feat: optimize per-robot cleaning batches at half-hour windows
+
+Add a pure batch planner with minimum rooms, maximum waiting time, optional
+area threshold, batch cap, room overrides, urgency and lookahead. Preserve
+persist-before-send, idle checks, and the one-command-per-robot window.
+Expose settings in the options flow and urgent requests in the domain action.
+```
+
+## 3. Cover regressions and document release
+
+```text
+test: cover batch policy, retries and pre-dispatch rollback
+
+Retain the original regression scenarios with legacy batching enabled in the
+fixture, update the failed-followup assertion to cover preserved queue age,
+and add policy and simulated coordinator tests.
 ```
 
 ```text
-fix: protect active mappings and integration action lifecycle
+docs: prepare v0.1.2 release and upgrade instructions
+
+Document defaults, upgrade impact, deadline semantics, deferred mode-specific
+cleaning and remaining Home Assistant runtime validation.
 ```
 
-```text
-test: cover coordinator failure modes and concurrent dispatch
-```
+Suggested tag: `v0.1.2`
 
-```text
-docs: document v0.1.1 changes and validation limitations
-```
-
-Suggested release tag: `v0.1.1`. Suggested release title: `DODENA Cleaning Manager v0.1.1 — Dispatch and persistence hardening`.
+Single-commit alternative: `feat: add resource-aware cleaning batch optimization`

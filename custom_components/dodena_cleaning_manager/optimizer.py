@@ -1,0 +1,117 @@
+"""Pure, deterministic batch policy; independent of the robot integration."""
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from . import model
+
+
+DEFAULT_POLICY = {
+    'enabled': True,
+    'min_rooms': 3,
+    'max_wait_hours': 4,
+    'min_area': 0,
+    'max_rooms': 0,
+    'allow_urgent': True,
+    'lookahead_hours': 0,
+}
+POLICY_LIMITS = {
+    'min_rooms': (1, 255),
+    'max_wait_hours': (1, 720),
+    'min_area': (0, 10000),
+    'max_rooms': (0, 255),
+    'lookahead_hours': (0, 720),
+}
+
+
+def integer(value, minimum, maximum):
+    """Reject bool, fractional numbers, NaN and out-of-range values."""
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not minimum <= value <= maximum or int(value) != value):
+        raise ValueError(f'Expected an integer between {minimum} and {maximum}')
+    return int(value)
+
+
+def policy_for(policies, robot):
+    if not isinstance(policies, Mapping):
+        raise ValueError('Invalid policy configuration')
+    overrides = policies.get(robot, {})
+    if not isinstance(overrides, Mapping):
+        raise ValueError('Invalid robot policy')
+    policy = {**DEFAULT_POLICY, **overrides}
+    for key in ('enabled', 'allow_urgent'):
+        if type(policy[key]) is not bool:
+            raise ValueError(f'Invalid boolean policy: {key}')
+    for key, limits in POLICY_LIMITS.items():
+        policy[key] = integer(policy[key], *limits)
+    if policy['max_rooms'] and policy['max_rooms'] < policy['min_rooms']:
+        raise ValueError('Maximum room count cannot be below minimum room count')
+    return policy
+
+
+@dataclass(frozen=True)
+class BatchPlan:
+    pending: tuple[str, ...]
+    early: tuple[str, ...] = ()
+    reason: str = 'collecting'
+
+
+def plan_batch(state, rooms, robot, keys, now, policies):
+    """Gate a batch using actual pending work; optional early rooms fill spare capacity.
+
+    This function never mutates the queue. A deadline is a release criterion,
+    not permission to bypass the scheduled window or robot safety checks.
+    """
+    policy = policy_for(policies, robot)
+    if not keys:
+        return BatchPlan(())
+    if not policy['enabled']:
+        return BatchPlan(tuple(keys), reason='disabled')
+    current = datetime.fromisoformat(now)
+
+    def priority(key):
+        job = state['rooms'][key]['pending']
+        requested = datetime.fromisoformat(model.waiting_since(job))
+        override = integer(rooms[key].get('max_wait_hours', 0), 0, 720)
+        deadline = requested + timedelta(hours=override or policy['max_wait_hours'])
+        urgent = policy['allow_urgent'] and job.get('urgent', False)
+        expired = current >= deadline
+        # Already overdue work precedes new urgent requests, preventing starvation.
+        return (not expired, not urgent if not expired else False, deadline, requested, key)
+
+    priorities = {key: priority(key) for key in keys}
+    ordered = sorted(keys, key=priorities.__getitem__)
+    area = sum(integer(rooms[key].get('area', 0), 0, 10000) for key in ordered)
+    if any(not priorities[key][0] for key in ordered):
+        reason = 'deadline'
+    elif policy['allow_urgent'] and any(
+        state['rooms'][key]['pending'].get('urgent', False) for key in ordered
+    ):
+        reason = 'urgent'
+    elif len(ordered) >= policy['min_rooms']:
+        reason = 'rooms'
+    elif policy['min_area'] and area >= policy['min_area']:
+        reason = 'area'
+    else:
+        return BatchPlan(())
+
+    limit = policy['max_rooms'] or len(rooms)
+    selected = ordered[:limit]
+    early = []
+    if policy['lookahead_hours'] and len(selected) < limit:
+        future = (current + timedelta(hours=policy['lookahead_hours'])).isoformat()
+        for key, config in rooms.items():
+            if config['vacuum'] != robot or config['segment'] <= 0:
+                continue
+            room = state['rooms'][key]
+            if room['pending'] or model.in_flight(state, key) or not room['last_success']:
+                continue
+            # A cancellation must not be bypassed by speculative cleaning.
+            if room['last_cancel'] and datetime.fromisoformat(room['last_cancel']) >= datetime.fromisoformat(room['last_success']):
+                continue
+            if model.due(state, key, future):
+                early.append(key)
+        early.sort(key=lambda key: (
+            datetime.fromisoformat(state['rooms'][key]['last_success'])
+            + timedelta(hours=state['rooms'][key]['interval']), key))
+    return BatchPlan(tuple(selected), tuple(early[:limit-len(selected)]), reason)
