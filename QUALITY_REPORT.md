@@ -1,30 +1,59 @@
-# Quality and security report — v0.1.6
+# Quality report – v0.1.7
 
-## Scope and pre-change analysis
+## Baseline and scope
 
-Baseline: exact v0.1.5 distribution ZIP. All 133 original tests passed before modification. The current options schema omitted the interval field; the persistent interval, Number entity, due checks and optimizer were already present. A new dialog regression test against the unmodified baseline reproduced the missing field. No changes to the underlying scheduling algorithm were necessary.
+Baseline: supplied v0.1.6 ZIP. All 150 existing tests passed before changes. No independently reproduced pre-existing defect was found in the targeted profile-related scope. No unrelated refactor was performed. Temperature 0.1 was treated as a conservative development preference; the actual model temperature was not configurable.
 
-## Changes and rationale
+## Review and corrections
 
-- `config_flow.py`: restore the interval field in add/edit/import/discovery flows; preserve existing values and multi-step drafts; validate whole hours. Omitted discovery input preserves the existing interval.
-- `room_config.py`: use a unique token to stage explicit interval edits. Apply the token once during reload. This avoids two independently editable interval values and prevents a stale option from undoing a later Number edit.
-- `manager.py`: apply interval updates to the existing persistent state during load, before verified commit and before enabling dispatch. Malformed updates fail closed. No change to dispatch, monitoring or Number mutation code.
-- `manifest.json` and both translation files: bump version and localize the new fields.
-- New test file, documentation, release metadata and test report only. No new runtime dependencies, credentials, network endpoints or robot services.
+- Reviewed the options flow, persistent interval handling, coordinator reservation and dispatch, map validation, vendor adapter, and completion correlation before modifying code.
+- Verified Dreame room entity availability, numeric wetness controls, shared entities across maps, and persistent customized cleaning settings against upstream documentation and source.
+- Introduced pure profile validation and a separate room-settings adapter. Existing rooms without explicit fields use the original dispatch path.
+- Reviewed the new code and tightened target selection to verified upstream registry unique IDs (no guessing from mutable entity names), finite numeric ranges, all-action preflight and repeated identity/map checks.
+- The first additional test run exposed nine test-fixture import errors caused by the isolated module restoration. Corrected the test harness and reran all tests. Added a preflight test for missing actions.
+- Original source modules outside the options flow and coordinator were preserved, apart from version metadata and translations.
 
-## Crosscheck and correction
+## Security and integrity
 
-Initial new tests exposed two incorrectly prepared fixtures: both attempted to reuse a segment on another map while the existing room still had a legacy map-less mapping. Corrected the fixtures to use an explicit existing map; did not relax the safety check. Re-ran the complete suite successfully. Reviewed the options save/reload path, map drafts, unchanged values and missing input; the existing queue and mapping safety checks remain intact.
+- No raw vendor commands, credential handling, new network endpoints or dependencies.
+- Strict profile validation. Configuration edits to active rooms are rejected.
+- Verify device, config entry, platform and unique room identity before writing.
+- Persist reservation before external writes; verify settings and dispatch guard before starting. Abort and restore queued jobs on failed preparation.
+- No silent substitutions, retries outside the hourly window, or extra cleaning starts.
+- Existing queue format, authorization checks and branding retained.
+- Persistent vendor writes cannot be rolled back atomically, and external apps can race device state. HA state readback may be optimistic. These are documented limitations, not proven physical guarantees.
 
-## Regression and safety verification
+## Verification
 
-- 133 original tests unchanged, 17 new tests: 150 total passed using the repository's local test doubles.
-- New coverage: current-value display, new room default, normal edit, zero disabling automatic due checks, unchanged token, multi-step discovery, area import, invalid input, persistent initial values, storage failure/retry, malformed update, pending queue preservation, normal XX:30 due behavior and subsequent Number edits across reloads.
-- Python compilation, JSON/YAML parsing with duplicate-key rejection and German/English translation-key parity passed.
-- No changes to entity IDs, `number.py`, `model.py`, `optimizer.py`, Dreame adapter, completion logic, service authorization, registry logic or branding. No deletion of files.
-- Byte comparison against baseline: 36 of 47 original files unchanged, 11 modified (including documentation/test results), one new test file. All original tests and PNG assets are byte-identical.
-- Distribution checked for safe relative archive names, duplicate entries and CRC integrity; full tests repeated from a fresh extraction.
+- Baseline 150 tests passed; final suite 173 tests passed (23 added).
+- Includes dialog preservation, validation, mixed profiles, unavailable/unsupported options, foreign/ambiguous targets, map guard, missing action, unconfirmed state, queue recovery and active-room edit protection.
+- Local simulated tests only. No HAOS runtime, GUI rendering, firmware or physical cleaning test performed.
+- Release file comparison, syntax validation and archive test results are recorded below.
 
-## Limitations
+## Sources
 
-Tests use simulated HA components and storage, not a running Home Assistant installation. The live form rendering, reload behavior and physical robot operation remain unverified. Options changes trigger the existing integration reload, so avoid editing during an active cleaning batch. A failed reload may require a manual reload; interval changes only take effect when the persistent commit succeeds. Interval 0 does not cancel already queued jobs. Automatic completion limitations from v0.1.5 remain unchanged. Actual model sampling temperature is not adjustable here; the requested 0.1 was treated as guidance for conservative changes.
+- https://dv.tasshack.com/guide/entities/room-entities
+- https://github.com/Tasshack/dreame-vacuum/discussions/1115
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/select.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/number.py
+- https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/selector.py
+
+- Python AST, JSON and YAML parsing (duplicate keys rejected): passed.
+- Files: 38 unchanged, 10 modified, 3 added, none removed.
+
+### Modified files
+- `COMMIT_MESSAGES.md`
+- `QUALITY_REPORT.md`
+- `README.md`
+- `RELEASE_NOTES.md`
+- `TEST_RESULTS.txt`
+- `custom_components/dodena_cleaning_manager/config_flow.py`
+- `custom_components/dodena_cleaning_manager/manager.py`
+- `custom_components/dodena_cleaning_manager/manifest.json`
+- `custom_components/dodena_cleaning_manager/translations/de.json`
+- `custom_components/dodena_cleaning_manager/translations/en.json`
+
+### Added files
+- `custom_components/dodena_cleaning_manager/adapters/room_profiles.py`
+- `custom_components/dodena_cleaning_manager/profiles.py`
+- `tests/test_room_profiles.py`

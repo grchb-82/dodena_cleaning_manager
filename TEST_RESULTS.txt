@@ -142,6 +142,41 @@ test_primary_preferred (test_room_management.RoomManagementTests.test_primary_pr
 test_rename_preserves_history_and_queue (test_room_management.RoomManagementTests.test_rename_preserves_history_and_queue) ... ok
 test_resume_uses_original_job (test_room_management.RoomManagementTests.test_resume_uses_original_job) ... ok
 test_wrong_map_retains_pending (test_room_management.RoomManagementTests.test_wrong_map_retains_pending) ... ok
+test_ambiguous_registry_fails_closed (test_room_profiles.ProfileAdapterTests.test_ambiguous_registry_fails_closed) ... ok
+test_disabled_customized_cleaning_blocks_all_writes (test_room_profiles.ProfileAdapterTests.test_disabled_customized_cleaning_blocks_all_writes) ... ok
+test_guard_closes_after_first_write (test_room_profiles.ProfileAdapterTests.test_guard_closes_after_first_write) ... ok
+test_missing_number_action_prevents_all_writes (test_room_profiles.ProfileAdapterTests.test_missing_number_action_prevents_all_writes) ... ok
+test_mixed_profiles_use_correct_device_entities (test_room_profiles.ProfileAdapterTests.test_mixed_profiles_use_correct_device_entities) ... ok
+test_no_confirmation_fails_closed (test_room_profiles.ProfileAdapterTests.test_no_confirmation_fails_closed) ... ok
+test_no_guessed_targets_from_entity_id (test_room_profiles.ProfileAdapterTests.test_no_guessed_targets_from_entity_id) ... ok
+test_unsupported_mode_blocks_whole_batch_before_writes (test_room_profiles.ProfileAdapterTests.test_unsupported_mode_blocks_whole_batch_before_writes) ... ok
+test_vacuum_only_does_not_change_moisture (test_room_profiles.ProfileAdapterTests.test_vacuum_only_does_not_change_moisture) ... ok
+test_wrong_range_blocks_writes (test_room_profiles.ProfileAdapterTests.test_wrong_range_blocks_writes) ... ok
+test_discovery_new_profile (test_room_profiles.ProfileDialogTests.test_discovery_new_profile) ... ok
+test_discovery_preserves_omitted_values (test_room_profiles.ProfileDialogTests.test_discovery_preserves_omitted_values) ... ok
+test_existing_profile_can_reset (test_room_profiles.ProfileDialogTests.test_existing_profile_can_reset) ... ok
+test_invalid_discovery_profile_not_saved (test_room_profiles.ProfileDialogTests.test_invalid_discovery_profile_not_saved) ... ok
+test_invalid_profiles_not_saved (test_room_profiles.ProfileDialogTests.test_invalid_profiles_not_saved) ... ok
+test_old_room_defaults_and_interval (test_room_profiles.ProfileDialogTests.test_old_room_defaults_and_interval) ... ok
+test_profile_survives_map_selection (test_room_profiles.ProfileDialogTests.test_profile_survives_map_selection) ... ok
+test_edit_profile_of_active_room_blocked (test_room_profiles.ProfileDispatchTests.test_edit_profile_of_active_room_blocked) ... ok
+test_failed_preparation_restores_requests_no_start (test_room_profiles.ProfileDispatchTests.test_failed_preparation_restores_requests_no_start) ... Batch 442dc609268440d2a4da36878f82806c: room profile preparation failed; no cleaning start
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.7/custom_components/dodena_cleaning_manager/manager.py", line 332, in tick
+    await self.room_profiles.apply(robot, selected_rooms, guard)
+  File "/usr/lib/python3.13/unittest/mock.py", line 2321, in _execute_mock_call
+    raise effect
+RuntimeError: not confirmed
+ok
+test_final_confirmation_required (test_room_profiles.ProfileDispatchTests.test_final_confirmation_required) ... ok
+test_mapping_change_after_preparation_blocks_start (test_room_profiles.ProfileDispatchTests.test_mapping_change_after_preparation_blocks_start) ... ok
+test_mixed_profile_batch_one_robot_command (test_room_profiles.ProfileDispatchTests.test_mixed_profile_batch_one_robot_command) ... ok
+test_no_map_no_profile_writes (test_room_profiles.ProfileDispatchTests.test_no_map_no_profile_writes) ... Batch c58a6b1517114ba68c332e92e67de059: room profile preparation failed; no cleaning start
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.7/custom_components/dodena_cleaning_manager/manager.py", line 330, in tick
+    raise ValueError('Room profiles require explicit numeric map identity')
+ValueError: Room profiles require explicit numeric map identity
+ok
 test_exact_unique_id_prevents_prefix_collision (test_room_registry.RegistryTests.test_exact_unique_id_prevents_prefix_collision) ... ok
 test_foreign_device_is_never_removed (test_room_registry.RegistryTests.test_foreign_device_is_never_removed) ... ok
 test_foreign_entity_blocks_device_removal (test_room_registry.RegistryTests.test_foreign_entity_blocks_device_removal) ... ok
@@ -150,6 +185,6 @@ test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_publis
 test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... ok
 
 ----------------------------------------------------------------------
-Ran 150 tests in 0.504s
+Ran 173 tests in 0.664s
 
 OK

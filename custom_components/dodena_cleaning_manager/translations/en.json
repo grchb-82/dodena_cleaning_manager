@@ -39,7 +39,13 @@
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
           "area_id": "Home Assistant area",
-          "interval_hours": "Cleaning interval (h, 0 = off)"
+          "interval_hours": "Cleaning interval (h, 0 = off)",
+          "cleaning_mode": "Cleaning mode",
+          "cleaning_route": "Cleaning route",
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
         }
       },
       "room": {
@@ -51,7 +57,13 @@
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
           "area_id": "Home Assistant area",
-          "interval_hours": "Cleaning interval (h, 0 = off)"
+          "interval_hours": "Cleaning interval (h, 0 = off)",
+          "cleaning_mode": "Cleaning mode",
+          "cleaning_route": "Cleaning route",
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
         }
       },
       "batch_robot": {
@@ -108,7 +120,13 @@
           "segment": "Segment",
           "name": "Optional room name",
           "room": "Assign existing room (optional)",
-          "interval_hours": "Cleaning interval (h, 0 = off; blank = unchanged or 0 for a new room)"
+          "interval_hours": "Cleaning interval (h, 0 = off; blank = unchanged or 0 for a new room)",
+          "cleaning_mode": "Cleaning mode",
+          "cleaning_route": "Cleaning route",
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
         }
       },
       "import_area": {
@@ -138,7 +156,8 @@
       "confirm_remove": "Confirm removal.",
       "remove_blocked": "Room has unresolved work or configuration is locked.",
       "invalid_area": "Area not found.",
-      "no_segments": "No unambiguous segments on the selected map."
+      "no_segments": "No unambiguous segments on the selected map.",
+      "invalid_profile": "Invalid room cleaning profile."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
@@ -198,6 +217,24 @@
       },
       "room_enabled": {
         "name": "Room enabled"
+      }
+    }
+  },
+  "selector": {
+    "room_cleaning_mode": {
+      "options": {
+        "inherit": "Inherit Dreame setting",
+        "sweeping": "Vacuum only",
+        "sweeping_and_mopping": "Vacuum and mop",
+        "mopping": "Mop only",
+        "mopping_after_sweeping": "Vacuum then mop"
+      }
+    },
+    "room_cleaning_route": {
+      "options": {
+        "inherit": "Inherit Dreame setting",
+        "quick": "Quick",
+        "standard": "Standard"
       }
     }
   }

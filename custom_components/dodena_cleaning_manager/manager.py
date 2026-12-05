@@ -9,9 +9,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config, capabilities, completion
+from . import model, optimizer, room_config, capabilities, completion, profiles
 from .const import DOMAIN
 from .adapters.dreame import DreameAdapter
+from .adapters.room_profiles import RoomProfiles
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class Manager:
         self.signal = f'{DOMAIN}_{entry.entry_id}'
         self.state = model.new_state()
         self.adapter = DreameAdapter(hass)
+        self.room_profiles = RoomProfiles(hass)
         self.unsub = None
         self.monitor_unsub = None
         self.closing = False
@@ -122,11 +124,17 @@ class Manager:
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
                 raise HomeAssistantError('Configuration is changing; reload and retry')
+            try:
+                for room in rooms.values():
+                    profiles.profile(room)
+            except ValueError as exc:
+                raise HomeAssistantError('Invalid cleaning profile') from exc
             for key, old in self.rooms.items():
                 if key not in rooms:
                     if not room_config.can_remove(self.state, key):
                         raise HomeAssistantError('Room has unresolved work')
-                elif (room_config.mappings(old) != room_config.mappings(rooms[key])
+                elif ((room_config.mappings(old) != room_config.mappings(rooms[key])
+                       or profiles.profile(old) != profiles.profile(rooms[key]))
                       and model.in_flight(self.state, key)):
                     raise HomeAssistantError('Room has an active batch')
             if (set(rooms) - set(self.rooms)) & set(self.state['rooms']):
@@ -303,13 +311,30 @@ class Manager:
                 await self.commit(state)  # Durable before external side effect.
                 # Saving yields control; the device may have started elsewhere.
                 # No command was attempted yet, so restoring the jobs is safe.
-                if (self.closing or not self.window_is_open(slot)
+                def guard():
+                    return not (self.closing or not self.window_is_open(slot)
                         or not self.configuration_is_current()
                         or self.hass.state is CoreState.stopping
                         or not self.adapter.ready(robot)
                         or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])
                         or (batch.get('evidence') and completion.baseline(
-                            self.telemetry(robot), batch['evidence']['map_id']) != batch['evidence'])):
+                            self.telemetry(robot), batch['evidence']['map_id']) != batch['evidence']))
+
+                prepared = guard()
+                if prepared:
+                    try:
+                        selected_rooms = [effective[key] for key in batch['jobs']]
+                        if any(profiles.explicit(room) for room in selected_rooms):
+                            # Numeric map identity is required for changing shared room entities.
+                            if any(type(room.get('map_id')) is not int for room in selected_rooms):
+                                raise ValueError('Room profiles require explicit numeric map identity')
+                            async with asyncio.timeout(30):
+                                await self.room_profiles.apply(robot, selected_rooms, guard)
+                            prepared = self.room_profiles.confirmed(robot, selected_rooms)
+                    except Exception:
+                        _LOGGER.exception('Batch %s: room profile preparation failed; no cleaning start', batch['id'])
+                        prepared = False
+                if not prepared or not guard():
                     state = deepcopy(self.state)
                     model.resolve(state, robot, batch['id'], [], utcnow())
                     for key in plan.early:

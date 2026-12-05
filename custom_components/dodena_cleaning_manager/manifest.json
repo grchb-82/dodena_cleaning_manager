@@ -1,7 +1,7 @@
 {
   "domain": "dodena_cleaning_manager",
   "name": "DODENA Cleaning Manager",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "codeowners": ["@grchb-82"],
   "config_flow": true,
   "documentation": "https://github.com/grchb-82/dodena_cleaning_manager",

@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight
-from . import room_config, capabilities
+from . import room_config, capabilities, profiles
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
 
@@ -16,6 +16,19 @@ def number_selector(minimum, maximum):
     """Use a serializable HA number selector; validate integers on submit."""
     return selector.NumberSelector(selector.NumberSelectorConfig(
         min=minimum, max=maximum, step=1, mode=selector.NumberSelectorMode.BOX))
+
+
+def profile_schema(current=None):
+    values = profiles.profile(current or {})
+    def field(key):
+        return vol.Optional(key) if current is None else vol.Optional(key, default=values[key])
+    return {
+        field('cleaning_mode'):
+            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MODES), translation_key='room_cleaning_mode')),
+        field('cleaning_route'):
+            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.ROUTES), translation_key='room_cleaning_route')),
+        field('wetness_level'): number_selector(0, 32),
+    }
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -344,6 +357,11 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                                                        self.current_interval(existing))
                         except ValueError:
                             errors['interval_hours'] = 'invalid_number'
+                    if not self.discovery_draft:
+                        try:
+                            profiles.update(rooms[key], user_input)
+                        except ValueError:
+                            errors['base'] = 'invalid_profile'
                     if (any(item['vacuum'] == robot for item in rooms[key].get('alternatives', []))
                             or room_config.conflicts(rooms)):
                         errors['base'] = 'duplicate_segment'
@@ -369,6 +387,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         else:
             schema[vol.Optional('name')] = str
             schema[vol.Optional('interval_hours')] = number_selector(0, 720)
+            schema.update(profile_schema())
+            if user_input is not None:
+                suggested.update({k: user_input[k] for k in profiles.DEFAULTS if k in user_input})
             if user_input is not None and 'interval_hours' in user_input:
                 suggested['interval_hours'] = user_input['interval_hours']
             if self.rooms:
@@ -400,6 +421,10 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             except ValueError:
                 errors['base'] = 'invalid_number'
                 segment = 0
+            try:
+                profiles.profile({**old, **{k: user_input[k] for k in profiles.DEFAULTS if k in user_input}})
+            except ValueError:
+                errors['base'] = 'invalid_profile'
             new_key = key or slugify(name)
             registry = er.async_get(self.hass)
             entity = registry.async_get(robot) if robot else None
@@ -419,6 +444,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 new = {**old, 'name': name, 'vacuum': robot, 'segment': segment,
                        'area': area, 'max_wait_hours': max_wait}
                 room_config.stage_interval(new, interval, self.current_interval(key))
+                profiles.update(new, user_input)
                 area_id = user_input.get('area_id') or ''
                 if area_id and not areas.async_get_area(area_id):
                     errors['area_id'] = 'invalid_area'
@@ -452,8 +478,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Required('segment', default=old.get('segment', 0)): number_selector(0, 255),
             vol.Required('interval_hours', default=self.current_interval(key)): number_selector(0, 720),
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
-            vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720)})
-        suggested = {'area': 0, 'max_wait_hours': 0, **old, 'interval_hours': self.current_interval(key)}
+            vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720),
+            **profile_schema(old)})
+        suggested = {'area': 0, 'max_wait_hours': 0, **old, **profiles.profile(old), 'interval_hours': self.current_interval(key)}
         suggested.update(user_input or {})
         if not suggested.get('area_id'):
             suggested.pop('area_id', None)

@@ -39,7 +39,13 @@
           "area": "Fläche (m², 0 = unbekannt)",
           "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
           "area_id": "Home-Assistant-Bereich",
-          "interval_hours": "Reinigungsintervall (h, 0 = aus)"
+          "interval_hours": "Reinigungsintervall (h, 0 = aus)",
+          "cleaning_mode": "Reinigungsart",
+          "cleaning_route": "Reinigungsroute",
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
         }
       },
       "room": {
@@ -51,7 +57,13 @@
           "area": "Fläche (m², 0 = unbekannt)",
           "max_wait_hours": "Maximale Wartezeit (h, 0 = Roboterstandard)",
           "area_id": "Home-Assistant-Bereich",
-          "interval_hours": "Reinigungsintervall (h, 0 = aus)"
+          "interval_hours": "Reinigungsintervall (h, 0 = aus)",
+          "cleaning_mode": "Reinigungsart",
+          "cleaning_route": "Reinigungsroute",
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
         }
       },
       "batch_robot": {
@@ -108,7 +120,13 @@
           "segment": "Segment",
           "name": "Optionaler Raumname",
           "room": "Vorhandenen Raum zuordnen (optional)",
-          "interval_hours": "Reinigungsintervall (h, 0 = aus; leer = unverändert bzw. 0 bei neuem Raum)"
+          "interval_hours": "Reinigungsintervall (h, 0 = aus; leer = unverändert bzw. 0 bei neuem Raum)",
+          "cleaning_mode": "Reinigungsart",
+          "cleaning_route": "Reinigungsroute",
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+        },
+        "data_description": {
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
         }
       },
       "import_area": {
@@ -138,7 +156,8 @@
       "confirm_remove": "Entfernen bestätigen.",
       "remove_blocked": "Raum hat offene/laufende Aufträge oder Konfiguration ist gesperrt.",
       "invalid_area": "Bereich nicht vorhanden.",
-      "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar."
+      "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar.",
+      "invalid_profile": "Ungültiges Reinigungsprofil."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",
@@ -198,6 +217,24 @@
       },
       "room_enabled": {
         "name": "Raum aktiv"
+      }
+    }
+  },
+  "selector": {
+    "room_cleaning_mode": {
+      "options": {
+        "inherit": "Dreame-Einstellung übernehmen",
+        "sweeping": "Nur saugen",
+        "sweeping_and_mopping": "Saugen und wischen",
+        "mopping": "Nur wischen",
+        "mopping_after_sweeping": "Erst saugen, dann wischen"
+      }
+    },
+    "room_cleaning_route": {
+      "options": {
+        "inherit": "Dreame-Einstellung übernehmen",
+        "quick": "Schnell",
+        "standard": "Normal"
       }
     }
   }

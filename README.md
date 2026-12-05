@@ -1,6 +1,6 @@
 # DODENA Cleaning Manager
 
-Version **0.1.6 – Reinigungsintervalle in der Raumkonfiguration (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.7 – Individuelle Raumreinigungsprofile (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Branding
 
@@ -54,6 +54,26 @@ Konfigurationsänderungen sind mit dem Sammelversand und Auftragsanforderungen s
 
 Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/core/entities/registry/ ; https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
 
+## Individuelle Raumreinigungsprofile (0.1.7)
+
+Unter **Konfigurieren → Raum bearbeiten / Raum hinzufügen** (auch bei direkter Dreame-Raumerkennung) stehen drei neue Einstellungen neben dem vorhandenen Reinigungsintervall zur Verfügung:
+
+| Einstellung | Auswahl |
+|---|---|
+| Reinigungsart | Dreame-Einstellung übernehmen, nur saugen, nur wischen, saugen und wischen, erst saugen und dann wischen |
+| Reinigungsroute | Dreame-Einstellung übernehmen, Schnell (`quick`), Normal (`standard`) |
+| Wischfeuchtigkeit | 0 = übernehmen; 1–32 = gewünschter Wert, keine Prozentangabe |
+
+Bestehende Räume übernehmen standardmäßig unverändert ihre Dreame-Einstellungen. Bei expliziten Profilen muss die individuelle Raumreinigung in Dreame (`switch.<robot>_customized_cleaning`) bereits aktiviert sein. Die Integration schaltet sie nicht selbst ein oder aus. Die konkrete Option und der Feuchtigkeitsbereich werden anhand der tatsächlichen Dreame-Raumentitäten des ausgewählten Roboters geprüft. Insbesondere „erst saugen, dann wischen“ kann global verfügbar sein, ohne als Raumoption verfügbar zu sein. Nicht unterstützte Optionen werden nicht stillschweigend ersetzt. Bei explizitem „nur saugen“ wird die konfigurierte Wischfeuchtigkeit nicht an den Roboter übertragen.
+
+Nach Freigabe und persistenter Reservierung eines Sammelauftrags werden die gewünschten Raumparameter über `select.select_option` und `number.set_value` eingestellt und anhand der HA-Zustände überprüft. Die Entitätszuordnung verwendet die Dreame-Registry-Unique-ID und das zugehörige Gerät sowie den Config-Eintrag, nicht frei umbenennbare Entity-IDs. Bei numerisch bestätigter aktiver Karte, verfügbaren Optionen, erfolgreicher Vorbereitung und weiterhin offenem XX:30-Fenster folgt genau ein `vacuum_clean_segment`-Befehl für alle ausgewählten Räume. Unterschiedliche Profile führen nicht zu Einzelstarts. Bei Fehlern vor dem Reinigungsbefehl bleiben die Aufträge wartend; Details stehen im HA-Protokoll. Ein bereits ausgelöster Reinigungsbefehl mit unklarem Ergebnis wird wie bisher manuell geprüft.
+
+**Hinweis:** Dreame speichert geänderte Raumparameter dauerhaft, auch wenn ein späterer Vorbereitungsschritt scheitert. „Übernehmen“ bedeutet keine weiteren Änderungen, nicht Wiederherstellung früherer Einstellungen. Es gibt keinen automatischen Rollback von Roboterparametern. Die HA-Zustandsprüfung ist keine unabhängige physische Bestätigung; externe Änderungen in der Dreame-App können nicht atomar ausgeschlossen werden. Keine automatische Kartenumschaltung, keine Änderungen an Saugstärke, Moppwäsche, CleanGenius oder sonstigen globalen Einstellungen. Ersatzroboter verwenden dieselben logischen Raumprofile, sofern unterstützt; andernfalls bleibt der Sammelauftrag offen. Kein automatischer Wechsel zu einem anderen Roboter im selben Zeitfenster nach fehlgeschlagener Vorbereitung.
+
+Update: Backup erstellen, Sammelversand deaktivieren, aktive Aufträge abschließen, Dateien aktualisieren und HA neu starten. Bestehende Räume und Intervalle bleiben erhalten. Zuerst ein kleines Profil mit aktivierter individueller Raumreinigung testen. Erst dann automatischen Versand wieder aktivieren.
+
+Referenzen: https://dv.tasshack.com/guide/entities/room-entities ; https://github.com/Tasshack/dreame-vacuum/discussions/1115
+
 ## Reinigungsintervalle in der Raumkonfiguration (0.1.6)
 
 - **Raum hinzufügen / Raum bearbeiten:** Eingabefeld „Reinigungsintervall (h, 0 = aus)“. Bei bestehenden Räumen wird der aktuelle gespeicherte Wert vorgeschlagen, bei neuen Räumen 0. Zulässig sind ganze Stunden von 0 bis 720.
@@ -65,7 +85,7 @@ Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components
 ## Dreame-Rückmeldung und Fähigkeiten (0.1.5)
 
 - Der zentrale Sensor **Roboterfähigkeiten** zeigt pro konfiguriertem Roboter die gespeicherten Karten, Segmente und verfügbaren Zustands-/Stationsdaten. Reinigungsmodus-Optionen und Waschflächen/-zeitgrenzen werden angezeigt, sofern die Entitäten die entsprechenden Informationen liefern. Die Attribute `segment_attributes` zeigen, ob aktuell Werte vorliegen, nicht ob die Firmware die Funktion grundsätzlich unterstützt.
-- Raumprofile aus vorhandenen Shortcuts werden lesend angezeigt (keine Zonenkoordinaten, keine automatische Anwendung und keine Änderung von Shortcut-Einstellungen). Kein Start von Shortcuts. Der Segmentbefehl nutzt unverändert die aktuellen Dreame-Einstellungen.
+- Raumprofile aus vorhandenen Shortcuts werden lesend angezeigt (keine Zonenkoordinaten, keine automatische Anwendung und keine Änderung von Shortcut-Einstellungen). Kein Start von Shortcuts. Der Segmentbefehl nutzt die aktuellen Dreame-Einstellungen; explizite DODENA-Raumprofile werden seit 0.1.7 zuvor angewendet.
 - Vor Versand auf einer bestätigten numerischen Karte werden Reinigungszähler und letzter Historienzeitpunkt gespeichert, falls verfügbar und die Segmentattribute am Dock leer sind. Bei einem Konflikt vor dem Senden wird der Auftrag zurückgestellt.
 - Zweimal pro Minute (:15 und :45) werden ausschließlich lokale HA-Zustände gelesen. Für eine automatische Bestätigung muss während `cleaning` exakt die angeforderte Segmentmenge beobachtet worden sein. Zudem müssen Zähler (+1), neue zeitlich passende Historie vom Typ `Room cleaning`, Karten-ID und abschließender Auftragsstatus zusammenpassen. Für jeden erfolgreichen Raum wird positives `completed_segments`-Signal benötigt. `skipped_segments` und `blocked_rooms` haben Vorrang. Ein global als beendet gemeldeter Auftrag beweist nicht, dass alle Räume sauber sind.
 - Nur wenn für alle angeforderten Räume ein Erfolg oder expliziter Fehlschlag festgestellt wurde, wird der Sammelauftrag automatisch aufgelöst. Nicht gereinigte Räume werden mit ursprünglicher Wartezeit neu eingeplant. Bei nicht ausreichend belegten Ergebnissen bleiben alle Aufträge zur manuellen Auflösung gespeichert; beobachtete blockierte Segmente stehen, soweit eindeutig zuordenbar, in den Batch-Attributen. `last_success` ist der Bestätigungszeitpunkt, nicht der exakte Zeitpunkt der einzelnen Raumreinigung.
@@ -96,7 +116,7 @@ Vorausschau ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete,
 
 Beispiel: Küche 08:05, Bad 08:50, Esszimmer 09:40 → ein Befehl um 10:30, sofern keine frühere Freigabe und der Roboter bereit ist. Aufträge für andere Roboter zählen nicht dazu. Wiederholte Anforderungen erhöhen die Raumanzahl nicht. Eine dringende Wiederholungsanforderung stuft den vorhandenen Auftrag hoch und erhält dessen ID und Wartebeginn.
 
-Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen. Zwischenwäschen werden weiterhin vom Dreame-Gerät bestimmt. Es werden weder Wasserverbrauch gemessen noch Moppwäsche- oder Reinigungsmoduseinstellungen verändert. Separate Saug- und Wischaufträge sind in dieser Version **nicht** implementiert: `vacuum_clean_segment` akzeptiert keinen direkten `cleaning_mode`-Parameter. Für sichere Moduswechsel müssen zuerst die konkreten Gerätemöglichkeiten überprüft werden.
+Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen. Zwischenwäschen werden weiterhin vom Dreame-Gerät bestimmt. Es werden weder Wasserverbrauch gemessen noch Moppwascheinstellungen verändert. Seit 0.1.7 können explizite Raumreinigungsprofile vor einem Sammelauftrag über die Dreame-Raumentitäten angewendet werden. Separate Saug- und Wischintervalle sind weiterhin nicht implementiert.
 
 ### Update von 0.1.1
 
