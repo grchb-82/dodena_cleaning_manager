@@ -9,7 +9,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config
+from . import model, optimizer, room_config, capabilities, completion
 from .const import DOMAIN
 from .adapters.dreame import DreameAdapter
 
@@ -30,6 +30,7 @@ class Manager:
         self.state = model.new_state()
         self.adapter = DreameAdapter(hass)
         self.unsub = None
+        self.monitor_unsub = None
         self.closing = False
         self.configuration_pending = False
 
@@ -45,6 +46,9 @@ class Manager:
         for batch in next_state['active'].values():
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
+            # Unobserved activity during a restart cannot be correlated safely.
+            if batch.get('evidence'):
+                batch['evidence']['invalid'] = True
         await self.commit(next_state)
 
     async def commit(self, state):
@@ -62,12 +66,16 @@ class Manager:
 
     def start(self):
         self.unsub = async_track_time_change(self.hass, self.tick, minute=30, second=0)
+        self.monitor_unsub = async_track_time_change(self.hass, self.monitor, second=[15, 45])
 
     async def stop(self):
         self.closing = True
         if self.unsub:
             self.unsub()
             self.unsub = None
+        if self.monitor_unsub:
+            self.monitor_unsub()
+            self.monitor_unsub = None
         async with self.lock:
             pass
 
@@ -163,15 +171,76 @@ class Manager:
                 and self.policies == self.entry.options.get('batch_policies', {}))
 
     def mapping_valid(self, mapping):
-        """Discovered mappings are valid only on the confirmed selected map."""
-        if not mapping.get('map_name'):
-            return True  # Legacy/manual mappings retain their documented behavior.
+        """Reject unmapped floor assignments on robots exposing numeric maps."""
         state = self.hass.states.get(mapping['vacuum'])
         if state is None or state.state in ('unknown', 'unavailable'):
             return False
-        name, segments = room_config.discovered_segments(state.attributes)
+        attrs = getattr(state, 'attributes', {})
+        if type(attrs.get('selected_map_id')) is int or attrs.get('maps'):
+            map_id = mapping.get('map_id')
+            if (type(map_id) is not int or type(attrs.get('selected_map_id')) is not int
+                    or attrs['selected_map_id'] != map_id):
+                return False
+            catalog = capabilities.map_catalog(attrs)
+            if catalog:
+                selected = catalog.get(map_id)
+                return bool(selected and selected['name'] == attrs.get('selected_map')
+                            and mapping['segment'] in selected['segments'])
+            if attrs.get('maps'):
+                return False  # Malformed catalogue is not a legacy device.
+            # Older firmware may expose the selected ID but not a full catalogue.
+            name, segments = room_config.discovered_segments(attrs)
+            return bool(name and name == mapping.get('map_name') and mapping['segment'] in segments)
+        if not mapping.get('map_name'):
+            # A legacy robot with no map metadata retains manual segment support.
+            return not attrs.get('rooms') and 'map_id' not in mapping
+        name, segments = room_config.discovered_segments(attrs)
         return (name == mapping['map_name'] and mapping['segment'] in segments
-                and ('map_id' not in mapping or room_config.map_identity(state.attributes) == mapping['map_id']))
+                and 'map_id' not in mapping)
+
+    def telemetry(self, robot):
+        reader = getattr(self.adapter, 'telemetry', None)
+        return reader(robot) if reader else {}
+
+    def robot_capabilities(self):
+        result = {}
+        for robot in sorted({item['vacuum'] for room in self.rooms.values()
+                             for item in room_config.mappings(room)}):
+            state = self.hass.states.get(robot)
+            attrs = getattr(state, 'attributes', {})
+            snapshot = self.telemetry(robot)
+            result[robot] = {
+                'available': bool(state and state.state not in ('unknown', 'unavailable')),
+                'selected_map_id': attrs.get('selected_map_id'),
+                'maps': capabilities.map_catalog(attrs),
+                'shortcut_profiles': capabilities.shortcut_profiles(attrs),
+                'segment_attributes': {key: attrs.get(key) is not None for key in
+                    ('active_segments', 'completed_segments', 'skipped_segments')},
+                'history_available': isinstance(snapshot.get('history'), dict),
+                'settings': {key: value for key, value in snapshot.items() if key in
+                    ('error', 'battery', 'wash_frequency', 'wash_area', 'wash_time',
+                     'clean_water', 'dirty_water', 'detergent', 'cleaning_mode', 'customized_cleaning',
+                     'cleaning_mode_options', 'wash_frequency_options', 'wash_area_range', 'wash_time_range')},
+            }
+        return result
+
+    async def monitor(self, now):
+        """Only reconcile explicitly correlated results; never send a command."""
+        async with self.lock:
+            if self.closing or self.configuration_pending or not self.configuration_is_current():
+                return
+            state = deepcopy(self.state)
+            for robot, batch in list(state['active'].items()):
+                if not batch.get('evidence'):
+                    continue
+                successful = completion.evaluate(batch, self.telemetry(robot))
+                if successful is not None:
+                    model.resolve(state, robot, batch['id'], successful, utcnow())
+            if state != self.state:
+                await self.commit(state)
+            else:
+                # Refresh read-only capability and station diagnostics as well.
+                async_dispatcher_send(self.hass, self.signal)
 
     async def tick(self, now):
         # One persisted dispatch window; no catch-up on restart and no manual bypass.
@@ -222,6 +291,11 @@ class Manager:
                                       plan.pending + plan.early, requested_at)
                 batch['release_reason'] = plan.reason
                 batch['early_rooms'] = list(plan.early)
+                map_ids = {effective[key].get('map_id') for key in batch['jobs']}
+                if len(map_ids) == 1:
+                    evidence = completion.baseline(self.telemetry(robot), next(iter(map_ids)))
+                    if evidence is not None:
+                        batch['evidence'] = evidence
                 await self.commit(state)  # Durable before external side effect.
                 # Saving yields control; the device may have started elsewhere.
                 # No command was attempted yet, so restoring the jobs is safe.
@@ -229,7 +303,9 @@ class Manager:
                         or not self.configuration_is_current()
                         or self.hass.state is CoreState.stopping
                         or not self.adapter.ready(robot)
-                        or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])):
+                        or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])
+                        or (batch.get('evidence') and completion.baseline(
+                            self.telemetry(robot), batch['evidence']['map_id']) != batch['evidence'])):
                     state = deepcopy(self.state)
                     model.resolve(state, robot, batch['id'], [], utcnow())
                     for key in plan.early:

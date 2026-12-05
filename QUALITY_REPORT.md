@@ -1,40 +1,42 @@
-# Quality report – v0.1.4
+# Quality and security report — v0.1.5
 
-## Baseline and change control
+## Scope and baseline
 
-Source: exact v0.1.3 delivery ZIP, extracted into a new directory. Baseline: 70/70 tests passed. The scope was restricted to flexible room lifecycle, mapping, area association, registry reconciliation and necessary coordinator fixes. No change to branding, Dreame service adapter, batch policy algorithm, action definitions or previous test files. The model temperature was not configurable; development followed the requested conservative approach.
+Base: the supplied v0.1.4 ZIP, extracted without modification. The original 94 local tests passed before edits. Inspection of `room_config.py`, `manager.py`, `config_flow.py`, `adapters/dreame.py` and the entity modules preceded changes. The supplied diagnostic shows identical segment IDs across different numeric map IDs and `completed: true` entries containing `blocked_rooms`. A separate check on the original code reproduced both map-safety defects: cross-map duplicate rejection and acceptance of a legacy unbound segment on another selected map.
 
-## Review, correction and re-review
+## Correction and second review
 
-1. Reviewed configuration, queue, storage, optimizer, entity platforms and setup before editing. The previous mapping guard did not serialize option changes with reservations or requests. A lock-protected validation and runtime freeze now prevent stale requests between validation and reload. Loading rejects orphaned unresolved jobs. The no-op options path avoids an unnecessary runtime freeze.
-2. Added per-room pause and ordered assignments. Initial regression run exposed two mock readiness sequence failures and one missing duplicate-mapping diagnostic; preserved the legacy single-mapping readiness sequence and restored fail-closed logging. All 70 existing tests then passed unchanged.
-3. Reviewed fallback, selected-map attributes and area/device registry APIs. Discovery uses selected map metadata and checks optional numeric map identity immediately before physical dispatch. The map guard does not guess when data is missing. Unchanged manual mappings still require operator verification of the active map.
-4. Reviewed registry scope again. Cleanup is constrained by config entry, domain and exact room entity unique IDs (not prefixes), then deletes only empty, owned room devices. Added tests for foreign entities/devices, detached entities and prefix collisions. Used config-entry-scoped device lookup rather than ambiguous legacy lookup.
-5. Re-ran full regression suite; checked Python syntax, duplicate JSON/YAML keys, translation key parity, original-file byte comparison, ZIP integrity and a fresh extraction test.
+- Map-aware conflict checks allow identical segment IDs on distinct numeric maps; unbound duplicate assignments remain conservative. Numeric map/segment validation runs again immediately before dispatch. Invalid/missing catalogue data does not silently select another map. Existing manual assignments on map-aware robots require explicit remapping; legacy configurations are not guessed or erased.
+- Guided configuration supports all available saved maps and primary/fallback assignment. Multi-step edit drafts are rejected if the room changed meanwhile. Active-mapping protection and config reload lock remain in the manager.
+- Completion correlation is isolated from queue mutation; it uses local read-only sensor states from the same Dreame device/config entry, rejects ambiguous matches and never invokes services. Reservation retains the existing verified-write mechanism. A second review added stale-segment baseline rejection, explicit numeric map identity checks, limits for malformed history identifiers, and device-scoped sensor matching. Blocked/skipped evidence overrides success. No global completed flag alone confirms a room.
+- Monitoring does not send physical commands, including on restart. Incomplete evidence leaves a batch unresolved. A known complete outcome requeues failed rooms through the existing queue model, retaining original deadlines and newer requests. Correlation is invalidated on reload/restart to avoid claiming success during unobserved activity. External simultaneous actions cannot be identified with absolute certainty without a unique device task ID.
+- Diagnostics expose allowlisted fields and room shortcut parameters only, not zone coordinates or full historical payloads. The private source diagnostic is not shipped. No network calls, new dependencies, new HTTP endpoints, credentials, or permission changes. Existing service permissions and approved brand assets remain unchanged.
 
-## Test results
+## Verification
 
-- 70 existing tests, unchanged.
-- 20 new room lifecycle/coordinator tests.
-- 4 new registry safety tests.
-- Total: 94 local tests, all passing.
-- New coverage includes queue retention, pause/resume, archived IDs, unresolved-job deletion protection, stale configuration and request serialization, primary/fallback selection, active-room non-rerouting, duplicate mappings, selected-map change during reservation and registry ownership.
+| Check | Result |
+|---|---|
+| Original test suite before changes | 94 passed |
+| Original test files after changes | 94 passed; byte-identical |
+| New map/optimizer-coordinator/feedback tests | 29 passed |
+| New adapter registry tests | 4 passed |
+| New guided flow tests | 6 passed |
+| Total | 133 passed |
+| Actual diagnostic parser check (local only) | 4 maps, 20 rooms, 11 room profiles across 2 shortcuts; zone-only shortcut excluded |
+| Python AST/compile, JSON and YAML parsing | Passed |
+| Duplicate JSON/YAML key checks | Passed |
+| German/English translation leaf key parity | Passed |
+| Branding byte comparison | Passed |
+| File comparison | 29 unchanged, 13 changed, 5 new, 0 removed (47 files) |
 
-## Change inventory
+Tests use isolated HA and voluptuous test doubles plus pure Python code, not a running Home Assistant installation. `TEST_RESULTS.txt` contains the executed local test log. The original queue model, optimizer, service access checks, entity ID generation, registry cleanup, room buttons/switches/numbers, and brand images are unchanged. Existing module changes are confined to adapter, room mapping, manager, config flow, sensor and metadata/translations. New modules: `capabilities.py`, `completion.py`.
 
-- 22 of 38 original files byte-identical; 16 updated; 4 new; no deletions. 42 files total.
-- New production modules: `room_config.py`, `registry.py`; new tests: `test_room_management.py`, `test_room_registry.py`.
-- Existing approved PNG assets unchanged. `optimizer.py` and `adapters/dreame.py` unchanged.
+## Outstanding validation / known limits
 
-## Safety and limitations
+- Real Home Assistant 2026.10+ runtime, selector rendering, entity registry behavior and physical Dreame tests remain outstanding. HA and voluptuous are not installed in the local test environment. Test doubles cannot prove those APIs work in the user's specific installed versions.
+- Live `active_segments`, `completed_segments` and `skipped_segments` shapes/population have not been captured on the physical robot. The supplied snapshot is idle. The implementation accepts integer lists/tuples and requires positive room-level evidence. A short cleaning could be missed by 30-second local polling. No automatic success is guaranteed for devices with missing per-room evidence. Manual resolution remains supported.
+- No automatic map switch, separate vacuum/mop schedules, automatic application of shortcut profiles, area extraction, water-saving measurement or Matter adapter. Existing Dreame settings remain authoritative. Map rebuilds reusing the same map/segment identifiers cannot be guaranteed detectable. Station diagnostics are read-only; they do not change safety policies or water settings.
+- Upgrade requires explicit map binding for existing manual assignments on map-aware devices. Disable automatic dispatch and resolve active batches before updating. Keep an HA backup; do not delete the integration.
+- The requested model temperature of 0.1 was treated as a conservative implementation guideline; the runtime model temperature cannot be changed here.
 
-Tests use isolated HA doubles, not an installed Home Assistant instance. GUI selectors, device registry lifecycle and real Dreame attribute variants still need live verification. This is not a full security audit. Direct service authorization remains unchanged. A manual mapping without map metadata depends on the active map; identical identifiers after a map rebuild cannot reliably be detected. No automatic map change or cleaning completion confirmation; no Matter or separate vacuum/mop modes. Fallback is deterministic, not global fleet optimization. If options are not applied after a runtime freeze, reload manually. Back up before installing and keep dispatch disabled until mappings are checked. Do not remove the integration during upgrade.
-
-## External API review
-
-- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py
-- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/dreame/const.py
-- https://contributors.home-assistant.io/core/entities/registry/
-- https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
-
-Source review is not proof of compatibility with the user's installed versions.
+References for external interfaces: https://dv.tasshack.com/guide/services/vacuum-services ; https://dv.tasshack.com/guide/entities/room-entities ; https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/blog/2026/07/21/device-registry-single-config-entry/ .

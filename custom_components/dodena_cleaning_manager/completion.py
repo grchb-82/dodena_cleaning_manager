@@ -1,0 +1,112 @@
+"""Conservative, pure task correlation; no physical actions or HA dependencies."""
+from datetime import datetime
+import math
+
+
+def segment_set(value):
+    if not isinstance(value, (list, tuple)) or any(type(v) is not int or not 1 <= v <= 255 for v in value):
+        return None
+    return set(value)
+
+
+def history_entries(snapshot):
+    history = snapshot.get('history')
+    if not isinstance(history, dict):
+        return []
+    return [row for row in history.values() if isinstance(row, dict)
+            and type(row.get('timestamp')) in (int, float)
+            and 0 <= row['timestamp'] <= 253402300799 and math.isfinite(row['timestamp'])]
+
+
+def baseline(snapshot, map_id):
+    """Only start automatic tracking with a usable counter, history and map."""
+    count = snapshot.get('count')
+    if (type(count) is not int or count < 0 or type(map_id) is not int
+            or type(snapshot.get('map_id')) is not int or snapshot['map_id'] != map_id
+            or snapshot.get('state') not in ('docked', 'idle')):
+        return None
+    if not isinstance(snapshot.get('history'), dict):
+        return None
+    # Old segment lists left over at the dock cannot establish a fresh run.
+    if any(snapshot.get(key) not in (None, [], ()) for key in
+           ('active_segments', 'completed_segments', 'skipped_segments')):
+        return None
+    return {'map_id': map_id, 'count': count,
+            'history_at': max((r['timestamp'] for r in history_entries(snapshot)), default=0),
+            'matched': False, 'completed': [], 'skipped': [], 'invalid': False}
+
+
+def evaluate(batch, snapshot):
+    """Update evidence in place; return successful room keys only for a resolved batch.
+
+    None means insufficient or conflicting evidence. Never infer a room's success
+    from docked/completed alone, or from the absence of a blocked_rooms field.
+    """
+    evidence = batch.get('evidence')
+    if not evidence or evidence['invalid'] or batch.get('status') != 'sent':
+        return None
+    requested = {job['segment'] for job in batch['jobs'].values()}
+    count = snapshot.get('count')
+    state = snapshot.get('state')
+    if (type(snapshot.get('map_id')) is not int or snapshot['map_id'] != evidence['map_id']
+            or type(count) is not int
+            or count not in (evidence['count'], evidence['count'] + 1)
+            or state in (None, 'unknown', 'unavailable')):
+        evidence['invalid'] = True
+        return None
+    active = segment_set(snapshot.get('active_segments'))
+    if state == 'cleaning':
+        if active and active != requested:
+            evidence['invalid'] = True
+            return None
+        if active == requested:
+            evidence['matched'] = True
+        if evidence['matched'] and active == requested:
+            for field in ('completed', 'skipped'):
+                values = segment_set(snapshot.get(field + '_segments'))
+                if values is not None:
+                    if not values <= requested:
+                        evidence['invalid'] = True
+                        return None
+                    evidence[field] = sorted(set(evidence[field]) | values)
+    if state not in ('docked', 'idle') or count != evidence['count'] + 1:
+        return None
+    if not evidence['matched']:
+        evidence['review'] = 'no_observed_matching_start'
+        return None
+    if snapshot.get('task_status') != 'completed':
+        return None
+    sent_at = datetime.fromisoformat(batch['at']).timestamp()
+    rows = [r for r in history_entries(snapshot) if r['timestamp'] > evidence['history_at']
+            and r['timestamp'] >= sent_at]
+    if len(rows) != 1:
+        if len(rows) > 1:
+            evidence['invalid'] = True
+        return None
+    row = rows[0]
+    if row.get('status') != 'Room cleaning' or type(row.get('completed')) is not bool:
+        return None
+    if 'map_id' in row and row['map_id'] != evidence['map_id']:
+        evidence['invalid'] = True
+        return None
+    blocked = row.get('blocked_rooms', {})
+    if not isinstance(blocked, dict):
+        return None
+    blocked_ids = set()
+    for key in blocked:
+        if (not isinstance(key, str) or len(key) > 3 or not key.isascii()
+                or not key.isdecimal() or not 1 <= int(key) <= 255):
+            return None
+        blocked_ids.add(int(key))
+    if not blocked_ids <= requested:
+        evidence['invalid'] = True
+        return None
+    failed = blocked_ids | set(evidence['skipped'])
+    evidence['blocked'] = sorted(blocked_ids)
+    successful = set(evidence['completed']) - failed
+    # Every room must have positive completion or explicit failure evidence.
+    # A globally aborted run can be retried if every room is explicitly failed.
+    if successful | failed != requested or (successful and not row['completed']):
+        evidence['review'] = 'insufficient_room_evidence'
+        return None
+    return [key for key, job in batch['jobs'].items() if job['segment'] in successful]

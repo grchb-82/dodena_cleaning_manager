@@ -1,31 +1,29 @@
-# v0.1.4 – Flexible Room Management and Robot Assignment
+# v0.1.5 — Map-aware Dreame Discovery and Cleaning Feedback
 
-**Experimental release.**
+Experimental release for Home Assistant 2026.10 or later (minimum target, not a live runtime compatibility guarantee).
 
-## Fixes first
+## Fixes
 
-- Serialize configuration changes with queue mutations and dispatch reservations; reject stale runtime operations during configuration changes.
-- Prevent room removal while a job is queued or reserved. Refuse to load externally altered configurations that orphan unresolved work.
-- Keep archived internal room IDs reserved so old room-key service calls cannot target a newly created room.
+- Prevent dispatch of legacy, map-less assignments when the robot exposes numeric map metadata. Identical segment numbers on different confirmed maps are no longer treated as duplicates. Ambiguous map catalogues are rejected.
+- Revalidate the map and available pre-dispatch history baseline after durable reservation. Keep queued requests if validation fails before the service call.
+- Avoid applying stale multi-step room edit or fallback drafts after the room configuration changes.
 
-## Features
+## New features
 
-- Empty initial configuration for new installations; existing rooms are retained.
-- Add, rename, remove, pause and resume rooms through Home Assistant without YAML helpers.
-- Import existing Home Assistant areas or associate them with individual room devices.
-- Discover Dreame segments from the selected map and bind new or existing rooms to them. Recheck map name, optional map ID and segment existence before sending.
-- Configure a primary robot and ordered fallback robots with independent segment IDs. Each room is assigned to at most one robot per dispatch window; no fallback is attempted after a command has been attempted.
-- Preserve hourly XX:30 batching and per-robot resource-aware optimization. Queued room attributes now include enabled state and candidate assignments.
-- Remove only registry entries owned by the removed room and this integration. Keep approved DODENA branding unchanged.
+- Select a robot, saved map and room using guided options forms; inactive maps can be configured without switching the robot's map. Name-based suggestions require explicit confirmation.
+- Read-only capability sensor with map catalogue, room shortcut profiles and available station/cleaning settings. Zone coordinates are excluded; no settings or shortcuts are applied.
+- Conservative automatic reconciliation using a persisted history/counter baseline, observed matching active segment set, per-segment success/failure evidence, and a fresh matching room-cleaning history record. Explicitly blocked or skipped segments override positive observations. New requests and original retry age remain preserved.
+- Show eligible map assignments in the queue and evidence in active batch attributes.
 
 ## Upgrade
 
-Back up Home Assistant, disable automatic dispatch, resolve active batches, replace integration files and restart. Do not remove the integration. Existing room keys, active/queued jobs, intervals, entity unique IDs and policies remain compatible. Rooms are enabled by default unless paused. New assignments and map constraints are optional. The previous preset list is not created for fresh installations.
+Back up Home Assistant, disable automatic dispatch, resolve active batches and replace the integration files. Do not remove the integration. On map-aware robots, explicitly bind any old map-less rooms to a map and segment using **Discover Dreame room** or **Edit room** before re-enabling dispatch. Existing room IDs, intervals, queued requests and branding remain unchanged. No automatic floor changes.
 
-## Known limitations
+## Limitations
 
-- Tested locally with isolated HA doubles; full HA runtime, GUI rendering, actual Dreame attributes and physical robot operation still need validation.
-- Discovery depends on available selected-map attributes and does not switch maps. Legacy/manual mappings without map metadata require a correct active map. Map changes preserving identical identifiers are not detectable.
-- Fallback selection is deterministic and availability-based, not a global fleet optimizer. Only configure fallback robots that can reach the same physical room.
-- Automatic successful-room detection, separate vacuum/mop modes and Matter support are not implemented. Explicit batch resolution remains necessary.
-- After an interrupted configuration update, reload the integration if its runtime remains locked. A removed room's archived key is not reusable; Home Assistant may recycle generated entity IDs independently.
+- No live HA or physical multi-robot validation yet. An idle diagnostic is insufficient to confirm live segment telemetry; missing or ambiguous observations require manual resolution. Restarts invalidate correlation for active batches to avoid false confirmations.
+- No guaranteed external task identifier: concurrent external cleaning requests are not supported for automatic correlation. Do not start another cleaning during the controlled test.
+- No automatic application of shortcut profiles, mixed cleaning modes, separate vacuum/mop intervals, automatic area extraction, room occupancy logic or Matter support in this release. Native Dreame cleaning and washing settings remain authoritative.
+- Water savings have not been measured. The existing XX:30 dispatch and batch optimization rules are unchanged.
+
+See `QUALITY_REPORT.md` and `TEST_RESULTS.txt` for local verification and test limitations.

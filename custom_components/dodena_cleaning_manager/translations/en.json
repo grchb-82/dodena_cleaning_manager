@@ -35,7 +35,7 @@
         "data": {
           "name": "Room name",
           "vacuum": "Dreame vacuum",
-          "segment": "Segment ID (0 = unassigned)",
+          "segment": "Segment ID (0 = choose from map or unassigned)",
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
           "area_id": "Home Assistant area"
@@ -46,7 +46,7 @@
         "data": {
           "name": "Room name",
           "vacuum": "Dreame vacuum",
-          "segment": "Segment ID (0 = unassigned)",
+          "segment": "Segment ID (0 = choose from map or unassigned)",
           "area": "Area (m², 0 = unknown)",
           "max_wait_hours": "Maximum wait (h, 0 = robot default)",
           "area_id": "Home Assistant area"
@@ -101,7 +101,7 @@
       },
       "discover_room": {
         "title": "Select segment",
-        "description": "Selected map: {map}",
+        "description": "Map: {map}. No automatic map switching.",
         "data": {
           "segment": "Segment",
           "name": "Optional room name",
@@ -114,6 +114,12 @@
         "data": {
           "area_id": "Home Assistant area"
         }
+      },
+      "discover_map": {
+        "title": "Select Dreame map",
+        "data": {
+          "map": "Map"
+        }
       }
     },
     "error": {
@@ -121,7 +127,7 @@
       "mapping_pair": "Provide both robot and positive segment ID.",
       "not_dreame": "Select a robot from the Dreame integration.",
       "active_mapping": "Change the mapping only while the integration is loaded and the room has no active batch.",
-      "duplicate_segment": "This segment is already assigned to this robot.",
+      "duplicate_segment": "Segment already assigned on this robot map (or legacy mapping without map).",
       "invalid_policy": "Invalid policy. Maximum rooms must be 0 or at least the minimum room count.",
       "invalid_number": "Only whole numbers within the specified limits are allowed.",
       "configuration_busy": "Configuration locked; check active batches or reload the integration.",
@@ -132,7 +138,9 @@
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
-      "no_alternatives": "No additional Dreame robots available."
+      "no_alternatives": "No additional Dreame robots available.",
+      "maps_unavailable": "No unambiguous maps available.",
+      "configuration_changed": "Configuration changed. Reopen options."
     }
   },
   "entity": {
@@ -151,6 +159,9 @@
       },
       "batches": {
         "name": "Active cleaning batches"
+      },
+      "capabilities": {
+        "name": "Robot capabilities"
       }
     },
     "binary_sensor": {

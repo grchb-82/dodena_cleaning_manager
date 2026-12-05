@@ -8,7 +8,7 @@ from .room_config import mappings
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    async_add_entities([QueueSensor(m), BatchSensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung')]])
+    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung')]])
 
 
 class RoomTime(ManagerEntity, SensorEntity):
@@ -48,6 +48,8 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 'vacuum': config['vacuum'], 'segment': config['segment'],
                 'enabled': room_enabled(self.manager.state, key),
                 'assignments': deepcopy(mappings(config)),
+                'eligible_assignments': [item['vacuum'] for item in mappings(config)
+                                         if self.manager.mapping_valid(item)],
             }
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot']}
 
@@ -66,3 +68,18 @@ class BatchSensor(ManagerEntity, SensorEntity):
     def extra_state_attributes(self):
         # Publish a snapshot, not mutable references into the persisted queue.
         return {'batches': deepcopy(self.manager.state['active'])}
+
+
+class CapabilitySensor(ManagerEntity, SensorEntity):
+    _attr_icon = 'mdi:robot-vacuum-variant'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'capabilities', 'Roboterfähigkeiten')
+
+    @property
+    def native_value(self):
+        return len(self.manager.robot_capabilities())
+
+    @property
+    def extra_state_attributes(self):
+        return {'robots': self.manager.robot_capabilities()}

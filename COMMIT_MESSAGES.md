@@ -1,36 +1,37 @@
-# Commit messages – v0.1.4
+# Commit messages — v0.1.5
 
-Suggested single upload commit:
+## Combined upload (recommended for GitHub web UI)
+
+**Title**
 
 ```text
-v0.1.4 – Flexible Room Management and Robot Assignment
+v0.1.5 – Map-aware Dreame Discovery and Cleaning Feedback
 ```
 
-Extended description (or separate logical commits):
+**Extended description**
 
 ```text
-fix: serialize room configuration with queue and dispatch operations
+- Fix unsafe segment-only mappings on robots exposing numeric map identities.
+- Scope duplicate checks to robot, map and segment; preserve existing room IDs.
+- Add guided map and segment selection for primary and fallback assignments.
+- Add read-only capability, station and shortcut room-profile discovery.
+- Correlate fresh cleaning history, counter and observed segment evidence.
+- Requeue explicitly failed rooms only when the complete batch outcome is known.
+- Keep ambiguous and interrupted observations available for manual review.
+- Preserve hourly XX:30 dispatch, resource-aware batching and approved branding.
+- Add regression tests for multi-map safety, result correlation, registry isolation and configuration flows.
+- Update documentation, English release notes and quality report.
 
-Prevent removal of rooms with unresolved work and reject stale runtime
-mutations. Preserve archived room IDs and fail closed on orphaned jobs.
-Avoid locking the coordinator on unchanged options.
+Experimental release. Live Home Assistant and physical Dreame validation are pending.
+Existing map-less assignments on map-aware robots require explicit remapping.
+```
 
-feat: support flexible room management and fallback robot mappings
+## Optional separate commits
 
-Start new installations with an empty room list. Add room removal,
-persistent pause switches, HA area import and association, and Dreame
-segment discovery for the selected map. Allow ordered fallback robots
-with independent segment mappings and one assignment per room per window.
-Check discovered map identity again immediately before dispatch.
-
-test: cover room lifecycle, mapping safety and registry cleanup
-
-Preserve all existing tests and approved branding assets. Add tests for
-configuration races, pause and resume, archive safety, fallback selection,
-map changes and scoped registry removal.
-
-docs: release v0.1.4 with updated configuration and validation notes
-
-Document manual map limitations, fallback priority, migration behavior,
-and remaining Home Assistant runtime and physical robot validation.
+```text
+fix: validate numeric map identity before segment dispatch
+feat: add map-aware primary and fallback discovery
+feat: expose read-only Dreame capabilities and correlate cleaning results
+test: cover map safety, completion evidence and registry isolation
+docs: document migration and experimental v0.1.5 release
 ```

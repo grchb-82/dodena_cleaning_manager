@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight
-from . import room_config
+from . import room_config, capabilities
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
 
@@ -187,6 +187,11 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                         if index is not None:
                             alternatives.pop(index)
                     else:
+                        if self.robot_maps(robot):
+                            self.discovery_robot = robot
+                            self.discovery_draft = None
+                            self.discovery_fallback = (self.key, deepcopy(self.rooms[self.key]), segment)
+                            return await self.async_step_discover_map()
                         item = {'vacuum': robot, 'segment': segment}
                         state = self.hass.states.get(robot)
                         if state and state.state not in ('unknown', 'unavailable'):
@@ -224,60 +229,134 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 for robot in sorted(candidates)])),
             vol.Required('segment'): number_selector(0, 255)}))
 
+    def robot_maps(self, robot):
+        """Use all saved maps where available; selected-map fallback for old devices."""
+        entity = er.async_get(self.hass).async_get(robot)
+        state = self.hass.states.get(robot)
+        if (not entity or entity.platform != 'dreame_vacuum' or not robot.startswith('vacuum.')
+                or state is None or state.state in ('unknown', 'unavailable')):
+            return {}
+        catalog = capabilities.map_catalog(state.attributes)
+        if catalog or state.attributes.get('maps'):
+            return catalog
+        name, segments = room_config.discovered_segments(state.attributes)
+        if not segments:
+            return {}
+        map_id = room_config.map_identity(state.attributes)
+        return {map_id: {'name': name, 'segments': {k: {'name': v} for k, v in segments.items()}}}
+
     async def async_step_discover(self, user_input=None):
         errors = {}
         if user_input is not None:
             robot = user_input['vacuum']
-            entity = er.async_get(self.hass).async_get(robot)
-            state = self.hass.states.get(robot)
-            if not entity or entity.platform != 'dreame_vacuum' or not robot.startswith('vacuum.'):
-                errors['vacuum'] = 'not_dreame'
-            elif state is None or state.state in ('unknown', 'unavailable'):
-                errors['base'] = 'no_segments'
-            else:
-                name, segments = room_config.discovered_segments(state.attributes)
-                if segments:
-                    self.discovery = (robot, name, segments, room_config.map_identity(state.attributes))
-                    return await self.async_step_discover_room()
-                errors['base'] = 'no_segments'
+            if self.robot_maps(robot):
+                self.discovery_robot = robot
+                self.discovery_draft = None
+                self.discovery_fallback = None
+                return await self.async_step_discover_map()
+            errors['base'] = 'no_segments'
         return self.async_show_form(step_id='discover', errors=errors, data_schema=vol.Schema({
             vol.Required('vacuum'): selector.EntitySelector(selector.EntitySelectorConfig(domain='vacuum'))}))
 
+    async def async_step_discover_map(self, user_input=None):
+        robot = self.discovery_robot
+        maps = self.robot_maps(robot)
+        if not maps:
+            return self.async_abort(reason='maps_unavailable')
+        choices = {str(k): k for k in maps}
+        if user_input is not None and user_input['map'] in choices:
+            self.discovery_map_id = choices[user_input['map']]
+            self.discovery_map = deepcopy(maps[self.discovery_map_id])
+            return await self.async_step_discover_room()
+        selected = room_config.map_identity(self.hass.states.get(robot).attributes)
+        if self.discovery_draft:
+            selected = self.discovery_draft[1].get('map_id', selected)
+        elif self.discovery_fallback:
+            previous = next((item for item in self.discovery_fallback[1].get('alternatives', [])
+                             if item['vacuum'] == robot), {})
+            selected = previous.get('map_id', selected)
+        schema = vol.Schema({vol.Required('map'): selector.SelectSelector(selector.SelectSelectorConfig(
+            options=[{'value': str(k), 'label': v['name']} for k, v in maps.items()]))})
+        return self.async_show_form(step_id='discover_map', data_schema=self.add_suggested_values_to_schema(
+            schema, {'map': str(selected)} if selected in maps else {}))
+
     async def async_step_discover_room(self, user_input=None):
-        robot, map_name, segments, map_id = self.discovery
+        robot, map_id, selected = self.discovery_robot, self.discovery_map_id, self.discovery_map
+        map_name, segments = selected['name'], selected['segments']
         errors = {}
         if user_input is not None:
             segment = int(user_input['segment']) if user_input['segment'] in {str(k) for k in segments} else 0
-            state = self.hass.states.get(robot)
-            current_map, current_segments = room_config.discovered_segments(state.attributes) if state and state.state not in ('unknown', 'unavailable') else (None, {})
-            if (not segment or current_map != map_name or current_segments != segments
-                    or room_config.map_identity(state.attributes) != map_id):
-                return await self.async_step_discover()
+            if not segment or self.robot_maps(robot).get(map_id) != selected:
+                return await self.async_step_discover_map()
             rooms = self.rooms
-            existing = user_input.get('room')
-            old = rooms.get(existing, {})
-            name = user_input.get('name', '').strip() or old.get('name') or segments[segment]
-            key = existing or slugify(name)
-            if not key or key == 'manager' or (existing and existing not in rooms) or (not existing and key in rooms):
-                errors['name'] = 'invalid_name'
-            else:
-                rooms[key] = {**old, 'name': name, 'vacuum': robot, 'segment': segment, 'map_name': map_name}
-                rooms[key].pop('map_id', None)
+            if self.discovery_fallback:
+                key, original, _ = self.discovery_fallback
+                if rooms.get(key) != original:
+                    return self.async_abort(reason='configuration_changed')
+                item = {'vacuum': robot, 'segment': segment, 'map_name': map_name}
                 if map_id is not None:
-                    rooms[key]['map_id'] = map_id
-                if (any(item['vacuum'] == robot for item in rooms[key].get('alternatives', []))
-                        or room_config.conflicts(rooms)):
+                    item['map_id'] = map_id
+                alternatives = rooms[key].setdefault('alternatives', [])
+                index = next((i for i, current in enumerate(alternatives)
+                              if current['vacuum'] == robot), None)
+                if index is None:
+                    alternatives.append(item)
+                else:
+                    alternatives[index] = item
+                if room_config.conflicts(rooms):
                     errors['base'] = 'duplicate_segment'
                 else:
                     try:
                         return await self.save_options(rooms)
                     except HomeAssistantError:
                         errors['base'] = 'configuration_busy'
+            elif self.discovery_draft:
+                existing, draft, original = self.discovery_draft
+                if existing and rooms.get(existing) != original:
+                    return self.async_abort(reason='configuration_changed')
+                old = dict(draft)
+                name = old['name']
+            else:
+                existing = user_input.get('room')
+                old = rooms.get(existing, {})
+                name = user_input.get('name', '').strip() or old.get('name') or segments[segment]['name']
+            if not self.discovery_fallback:
+                key = existing or slugify(name)
+                if not key or key == 'manager' or (existing and existing not in rooms) or (not existing and key in rooms):
+                    errors['name' if not self.discovery_draft else 'base'] = 'invalid_name'
+                else:
+                    rooms[key] = {**old, 'name': name, 'vacuum': robot, 'segment': segment, 'map_name': map_name}
+                    rooms[key].pop('map_id', None)
+                    if map_id is not None:
+                        rooms[key]['map_id'] = map_id
+                    if (any(item['vacuum'] == robot for item in rooms[key].get('alternatives', []))
+                            or room_config.conflicts(rooms)):
+                        errors['base'] = 'duplicate_segment'
+                    else:
+                        try:
+                            return await self.save_options(rooms)
+                        except HomeAssistantError:
+                            errors['base'] = 'configuration_busy'
         schema = {vol.Required('segment'): selector.SelectSelector(selector.SelectSelectorConfig(options=[
-            {'value': str(k), 'label': f'{v} ({k})'} for k, v in segments.items()])), vol.Optional('name'): str}
-        if self.rooms:
-            schema[vol.Optional('room')] = self.room_selector()
-        return self.async_show_form(step_id='discover_room', errors=errors, description_placeholders={'map': map_name}, data_schema=vol.Schema(schema))
+            {'value': str(k), 'label': f"{v['name']} ({k})"} for k, v in segments.items()]))}
+        suggested = {}
+        if self.discovery_draft:
+            draft = self.discovery_draft[1]
+            matches = [k for k, v in segments.items() if v['name'].casefold() == draft['name'].casefold()]
+            if len(matches) == 1:
+                suggested['segment'] = str(matches[0])
+            elif draft.get('segment') in segments and draft.get('map_id') == map_id:
+                suggested['segment'] = str(draft['segment'])
+        elif self.discovery_fallback:
+            previous_segment = self.discovery_fallback[2]
+            if previous_segment in segments:
+                suggested['segment'] = str(previous_segment)
+        else:
+            schema[vol.Optional('name')] = str
+            if self.rooms:
+                schema[vol.Optional('room')] = self.room_selector()
+        return self.async_show_form(step_id='discover_room', errors=errors,
+            description_placeholders={'map': map_name}, data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), suggested))
 
     def mapping_is_locked(self, key):
         """An active job must keep its original robot and segment."""
@@ -309,7 +388,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 pass
             elif not name or not new_key or new_key == 'manager' or (key is None and new_key in rooms):
                 errors['name'] = 'invalid_name'
-            elif bool(robot) != bool(segment):
+            elif (not robot and segment) or (robot and not segment and not self.robot_maps(robot)):
                 errors['base'] = 'mapping_pair'
             elif robot and (not robot.startswith('vacuum.') or not entity
                             or entity.platform != 'dreame_vacuum'):
@@ -317,8 +396,6 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             elif (key and (robot, segment) != (old['vacuum'], old['segment'])
                   and self.mapping_is_locked(key)):
                 errors['base'] = 'active_mapping'
-            elif robot and any(k != key and v['vacuum'] == robot and v['segment'] == segment for k, v in rooms.items()):
-                errors['segment'] = 'duplicate_segment'
             else:
                 new = {**old, 'name': name, 'vacuum': robot, 'segment': segment,
                        'area': area, 'max_wait_hours': max_wait}
@@ -328,13 +405,19 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 else:
                     if area_id or 'area_id' in old:
                         new['area_id'] = area_id
-                    if (robot, segment) != (old.get('vacuum'), old.get('segment')):
+                    changed = (robot, segment) != (old.get('vacuum'), old.get('segment'))
+                    if changed:
                         new.pop('map_name', None)
                         new.pop('map_id', None)
                     if not robot:
                         new['alternatives'] = []
                     elif any(item['vacuum'] == robot for item in new.get('alternatives', [])):
                         errors['base'] = 'duplicate_segment'
+                    if not errors and robot and self.robot_maps(robot) and (changed or 'map_id' not in new):
+                        self.discovery_robot = robot
+                        self.discovery_draft = (key, new, deepcopy(old))
+                        self.discovery_fallback = None
+                        return await self.async_step_discover_map()
                     rooms[new_key] = new
                     if room_config.conflicts(rooms):
                         errors['base'] = 'duplicate_segment'

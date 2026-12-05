@@ -1,5 +1,5 @@
 """Pure room mapping and lifecycle helpers; no HA imports."""
-from collections import Counter
+from itertools import combinations
 from copy import deepcopy
 from . import model
 from .optimizer import integer
@@ -13,10 +13,17 @@ def mappings(config):
 
 
 def conflicts(rooms):
-    """Conservatively reject duplicate robot/segment pairs, even on different maps."""
-    counts = Counter((item['vacuum'], item['segment'])
-                     for room in rooms.values() for item in mappings(room))
-    return {pair for pair, count in counts.items() if count > 1}
+    """Same robot/segment may coexist only on proven distinct numeric maps."""
+    items = [item for room in rooms.values() for item in mappings(room)]
+    result = set()
+    for first, second in combinations(items, 2):
+        pair = first['vacuum'], first['segment']
+        if pair != (second['vacuum'], second['segment']):
+            continue
+        left, right = first.get('map_id'), second.get('map_id')
+        if type(left) is not int or type(right) is not int or left == right:
+            result.add(pair)
+    return result
 
 
 def can_remove(state, key):
