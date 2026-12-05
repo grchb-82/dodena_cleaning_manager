@@ -1,59 +1,33 @@
-# Quality report – v0.1.7
+# Quality report – v0.1.8
 
-## Baseline and scope
+## Scope and pre-change review
 
-Baseline: supplied v0.1.6 ZIP. All 150 existing tests passed before changes. No independently reproduced pre-existing defect was found in the targeted profile-related scope. No unrelated refactor was performed. Temperature 0.1 was treated as a conservative development preference; the actual model temperature was not configurable.
+Baseline: the supplied v0.1.7 ZIP, extracted locally. The baseline suite ran successfully (173 tests). Reviewed profile normalization and options forms, entity resolution and parameter verification, coordinator reservations and guards, optimization and grouping, button lifecycle, service registration and translation files before editing. The scope was limited to the requested features and identified corrections. Model temperature cannot be directly configured here; a conservative implementation approach was used.
 
-## Review and corrections
+## Findings and corrections
 
-- Reviewed the options flow, persistent interval handling, coordinator reservation and dispatch, map validation, vendor adapter, and completion correlation before modifying code.
-- Verified Dreame room entity availability, numeric wetness controls, shared entities across maps, and persistent customized cleaning settings against upstream documentation and source.
-- Introduced pure profile validation and a separate room-settings adapter. Existing rooms without explicit fields use the original dispatch path.
-- Reviewed the new code and tightened target selection to verified upstream registry unique IDs (no guessing from mutable entity names), finite numeric ranges, all-action preflight and repeated identity/map checks.
-- The first additional test run exposed nine test-fixture import errors caused by the isolated module restoration. Corrected the test harness and reran all tests. Added a preflight test for missing actions.
-- Original source modules outside the options flow and coordinator were preserved, apart from version metadata and translations.
+1. Final profile confirmation could re-resolve a replaced/renamed entity and accept that entity instead of verifying the target used during preparation. A targeted simulated registry-change test failed on v0.1.7 and passed after comparing the complete prepared plan to the final resolution.
+2. Moisture and route preparation can interact. Upstream map editor code shows that moisture updates affect packed mopping settings. A simulated moisture setter that resets the route caused the v0.1.7 preparation to fail; applying moisture before route fixes this regression scenario. Full-profile confirmation still blocks conflicting device feedback. This test is a simulation, not a physical reproduction on a robot.
+3. Manual and scheduled dispatch share a coordinator lock, reservation, profile guard and command path. Configuration-pending and stopping checks were made explicit before reservation and during the final guard. Manual dispatch skips collection, scheduling and release thresholds, but honors the maximum room count. It does not update the persisted scheduled slot. Pending entries survive unavailable robots and failed preparation; attempted commands with uncertain outcomes remain reserved.
 
-## Security and integrity
-
-- No raw vendor commands, credential handling, new network endpoints or dependencies.
-- Strict profile validation. Configuration edits to active rooms are rejected.
-- Verify device, config entry, platform and unique room identity before writing.
-- Persist reservation before external writes; verify settings and dispatch guard before starting. Abort and restore queued jobs on failed preparation.
-- No silent substitutions, retries outside the hourly window, or extra cleaning starts.
-- Existing queue format, authorization checks and branding retained.
-- Persistent vendor writes cannot be rolled back atomically, and external apps can race device state. HA state readback may be optimistic. These are documented limitations, not proven physical guarantees.
-
-## Verification
-
-- Baseline 150 tests passed; final suite 173 tests passed (23 added).
-- Includes dialog preservation, validation, mixed profiles, unavailable/unsupported options, foreign/ambiguous targets, map guard, missing action, unconfirmed state, queue recovery and active-room edit protection.
-- Local simulated tests only. No HAOS runtime, GUI rendering, firmware or physical cleaning test performed.
-- Release file comparison, syntax validation and archive test results are recorded below.
-
-## Sources
+## Vendor interface verification
 
 - https://dv.tasshack.com/guide/entities/room-entities
-- https://github.com/Tasshack/dreame-vacuum/discussions/1115
-- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/select.py
-- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/number.py
-- https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/selector.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/select.py (cleaning_times uses 1x–3x; per-room suction, water/humidity and custom_mopping_route)
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/dreame/device.py (humidity may set numeric wetness; room setters)
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/dreame/map.py (packed mopping settings, route and wetness interaction)
 
-- Python AST, JSON and YAML parsing (duplicate keys rejected): passed.
-- Files: 38 unchanged, 10 modified, 3 added, none removed.
+The raw shortcut mopping_settings field is not a public independent setter. Only the supported custom_mopping_route select is used. Water volume and numeric wetness, and ordinary/custom mopping routes, are mutually exclusive explicit settings. Missing water_volume can use the documented mop_pad_humidity alternative; an ambiguous or unavailable target is not bypassed. No guessed protocol calls. All configured values are verified against actual entity options before dispatch.
 
-### Modified files
-- `COMMIT_MESSAGES.md`
-- `QUALITY_REPORT.md`
-- `README.md`
-- `RELEASE_NOTES.md`
-- `TEST_RESULTS.txt`
-- `custom_components/dodena_cleaning_manager/config_flow.py`
-- `custom_components/dodena_cleaning_manager/manager.py`
-- `custom_components/dodena_cleaning_manager/manifest.json`
-- `custom_components/dodena_cleaning_manager/translations/de.json`
-- `custom_components/dodena_cleaning_manager/translations/en.json`
+## Tests and checks
 
-### Added files
-- `custom_components/dodena_cleaning_manager/adapters/room_profiles.py`
-- `custom_components/dodena_cleaning_manager/profiles.py`
-- `tests/test_room_profiles.py`
+- 203 local tests: 173 baseline tests plus 30 targeted tests.
+- Two targeted regressions executed against v0.1.7: registry binding failure and simulated route-reset error reproduced. Both pass on v0.1.8.
+- Manual global/robot dispatch, empty queue, disabled automatic mode, concurrent clicks and timer, maximum batch size, busy/paused rooms, wrong map, storage failures, configuration lock, shutdown, uncertain command and profile preparation failure.
+- Passes, suction, native water and humidity alternative, mopping route, unsupported values, ambiguous registry, irrelevant parameters, route ordering, final registry verification, config form persistence and validation, button cleanup and administrator-service registration.
+- AST, JSON and YAML parsing with duplicate-key rejection, German/English translation-key parity, manifest version, archive integrity and extraction test run.
+- Byte-level comparison against baseline ZIP verified scope of changes against the intended module allowlist.
+
+## Limitations and security boundaries
+
+Local tests use HA doubles, not an actual Home Assistant installation, cloud connection or robot. Service registration test verifies use of the administrator registration API, not the real HA authorization runtime. Buttons follow HA entity permissions and manual dispatch intentionally bypasses the automatic dispatch enable switch. Protect these buttons accordingly. Entity availability may depend on the current room mode, firmware and customized cleaning; a profile can require manual preparation before it becomes available. Changes already applied in Dreame may persist after subsequent preparation failure. HA state feedback is not independent physical confirmation. A robot-specific button follows the normal assignment result; it does not force a fallback. Robot-button identity uses the configured vacuum entity ID; renaming that ID requires correcting the assignment and may recreate the robot button. No live HA or physical robot validation performed. No water savings measured. Experimental release.

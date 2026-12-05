@@ -1,24 +1,36 @@
-# Commit messages – v0.1.7
+# v0.1.8 – Extended Room Profiles and Manual Batch Dispatch
 
-## Recommended single commit
+## Suggested single commit for a complete repository upload
 
 ```text
-feat: add room-specific Dreame cleaning profiles
+feat: extend room profiles and add manual batch dispatch
+
+Fix final profile target verification and moisture/route preparation order.
+Add per-room cleaning passes, suction level, water volume and custom mopping route.
+Add central and robot-specific Clean now buttons and an admin-registered action.
+Use shared durable reservation and dispatch guards for immediate queued batches.
+Validate conflicting settings and clean up obsolete robot buttons.
+Add regression coverage and release documentation.
+```
+
+## Optional logical commits
+
+```text
+fix: verify prepared room entity bindings and apply moisture before routes
 ```
 
 ```text
-Add room-specific cleaning mode, route and mop wetness to configuration.
-Preserve existing cleaning intervals and inherited Dreame settings.
-Apply explicit profiles through device-scoped Dreame room entities before dispatch.
-Validate the active map, supported options and reported settings before starting.
-Keep one segment cleaning command per robot and hourly dispatch window.
-Keep pending requests when preparation fails; never split batches silently.
-Add 23 regression tests and update German and English translations and documentation.
+feat: add extended Dreame room cleaning parameters
 ```
 
-## Optional separate commits
+```text
+feat: dispatch queued batches on demand via buttons and service
+```
 
-- `feat: add validated room cleaning profile configuration`
-- `feat: apply and verify Dreame room profiles before batch dispatch`
-- `test: cover profile preparation and fail-closed dispatch`
-- `docs: prepare v0.1.7 experimental release`
+```text
+test: cover manual dispatch, profile constraints and registry cleanup
+```
+
+```text
+docs: publish v0.1.8 release notes and quality report
+```

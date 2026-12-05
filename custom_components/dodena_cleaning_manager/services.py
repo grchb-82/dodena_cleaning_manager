@@ -29,6 +29,13 @@ def async_setup_services(hass):
         await loaded_manager(hass).resolve(
             call.data['robot'], call.data['batch_id'], call.data['successful_rooms'])
 
+    async def clean_now(call):
+        await loaded_manager(hass).clean_now(call.data.get('robot'))
+
+    async_register_admin_service(hass, DOMAIN, 'clean_now', clean_now, vol.Schema({
+        vol.Optional('robot'): cv.entity_id,
+    }))
+
     room_schema = vol.Schema({vol.Required('room'): cv.string})
     async_register_admin_service(hass, DOMAIN, 'request_cleaning', request, room_schema.extend({vol.Optional('urgent', default=False): bool}))
     async_register_admin_service(hass, DOMAIN, 'cancel_request', cancel, room_schema)

@@ -47,3 +47,14 @@ resolve_batch:
       example: '["kuche", "bad"]'
       selector:
         object:
+clean_now:
+  name: Jetzt reinigen
+  description: Startet die aktuelle Warteliste sofort als Sammelauftrag je verfügbarem Roboter.
+  fields:
+    robot:
+      name: Roboter
+      description: Optional. Ohne Auswahl werden alle zugeordneten Roboter berücksichtigt.
+      required: false
+      selector:
+        entity:
+          domain: vacuum

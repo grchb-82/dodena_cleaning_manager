@@ -56,7 +56,7 @@ class BatchPlan:
     reason: str = 'collecting'
 
 
-def plan_batch(state, rooms, robot, keys, now, policies):
+def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
     """Gate a batch using actual pending work; optional early rooms fill spare capacity.
 
     This function never mutates the queue. A deadline is a release criterion,
@@ -65,6 +65,10 @@ def plan_batch(state, rooms, robot, keys, now, policies):
     policy = policy_for(policies, robot)
     if not keys:
         return BatchPlan(())
+    if manual:
+        # No due collection or speculative rooms. Honor the configured batch cap.
+        limit = policy['max_rooms'] or len(keys)
+        return BatchPlan(tuple(keys[:limit]), reason='manual')
     if not policy['enabled']:
         return BatchPlan(tuple(keys), reason='disabled')
     current = datetime.fromisoformat(now)

@@ -1,55 +1,56 @@
-# DODENA Cleaning Manager v0.1.7
+# DODENA Cleaning Manager v0.1.8
 
-## Room-specific Cleaning Profiles
+## Extended Room Profiles and Manual Batch Dispatch
 
-This experimental release introduces configurable cleaning profiles for individual rooms while retaining the existing resource-aware batch scheduler.
+### Fixes
 
-### New Features
+- Reject final profile confirmation if a room setting resolves to a different registry entity than the one used during preparation.
+- Apply moisture settings before route settings, then verify the complete profile together.
+- Check configuration and shutdown guards before dispatch reservations and commands.
 
-- Configure a cleaning mode per room: inherit Dreame settings, vacuum only, mop only, vacuum and mop, or vacuum then mop.
-- Configure the cleaning route: inherit, quick or standard.
-- Configure mop wetness from 1 to 32; 0 means inherit. The actual device range and step are checked before dispatch.
-- Edit profiles when adding or editing a room, or during direct Dreame room discovery.
-- Prepare different room profiles for a single segment cleaning command, without splitting the cleaning batch.
-- Preserve the existing room cleaning interval controls and stored values.
+### New features
 
-### Safety and Compatibility
+- Configure one to three cleaning passes per room using Dreame's room cleaning-times select.
+- Configure quiet, standard, strong or turbo suction per room.
+- Configure low, medium or high water volume. Self-wash robots can use the supported three-level mop-pad humidity select instead.
+- Configure the custom mopping route (off, standard, intensive or deep) where the robot exposes that room-level control.
+- Add a central **Clean now** button and a button for each assigned robot.
+- Add the administrator-registered `dodena_cleaning_manager.clean_now` action, optionally scoped to a robot.
+- Dispatch pending rooms immediately in one batch per eligible robot without waiting for XX:30 or minimum batch release thresholds.
+- Respect the maximum batch size, paused rooms, map constraints, device readiness and unresolved batches during manual dispatch.
+- Remove obsolete per-robot buttons from this integration's entity registry on reload.
 
-- Existing rooms default to inherited settings. No migration of queue data is required.
-- Explicit profiles require customized cleaning to be enabled on the Dreame robot and a verified numeric map assignment.
-- Device-scoped registry unique IDs identify the room controls, including renamed entities.
-- Supported options, device ranges and reported Home Assistant states are checked before sending a cleaning command.
-- Unsupported or unconfirmed settings leave the batch pending. No silent mode substitution or automatic separate cleaning run is performed.
-- Profile preparation is bounded and remains inside the XX:30 dispatch window.
-- Profile changes for rooms in an active batch are rejected.
-- No automatic changes to global cleaning settings, mop washing, shortcuts or map selection.
-- Existing room IDs, intervals, queues, optimizer, completion logic and branding remain unchanged.
+### Usage
 
-### Upgrade Instructions
+```yaml
+action: dodena_cleaning_manager.clean_now
+```
 
-1. Disable automatic dispatch and resolve any active batches.
-2. Create a Home Assistant backup and update to v0.1.7.
-3. Restart Home Assistant without removing the integration.
-4. Open room configuration and set the desired profiles.
-5. Enable customized cleaning in the Dreame integration for robots using explicit room profiles.
-6. Verify that the room entities offer the desired options and wetness range.
-7. Test a small batch under supervision, then re-enable automatic dispatch as appropriate.
+Optional robot selection:
 
-### Known Limitations
+```yaml
+action: dodena_cleaning_manager.clean_now
+data:
+  robot: vacuum.herbert
+```
 
-- Dreame room settings are persistent, not one-shot overrides. Successfully written settings may remain changed if later preparation fails. No automatic rollback is performed.
-- Inherit means no override, not restore previous values.
-- Vacuum then mop and mixed modes are subject to model and firmware support in the room entities. Global mode support is insufficient.
-- Mop wetness is not applied when vacuum-only mode is explicitly selected.
-- Home Assistant state confirmation is not independent physical verification. Concurrent external app changes cannot be excluded atomically.
-- A failed profile preparation can delay the entire batch until the next eligible window; no automatic split or substitute is attempted.
-- Separate vacuuming and mopping intervals, automatic map switching and Matter support are not included.
-- Automatic room completion remains dependent on reliable Dreame telemetry.
+Manual dispatch deliberately bypasses the automatic dispatch enable switch. It does not collect newly due rooms or add speculative rooms. A robot-specific button filters the normal assignment result; it does not force reassignment. Buttons use Home Assistant entity permissions.
 
-### Quality Assurance
+### Requirements and limitations
 
-- 173 local tests passed: 150 existing tests and 23 new profile tests.
-- Existing test files and approved branding assets remain byte-for-byte unchanged.
-- Tests use isolated Home Assistant doubles; live Home Assistant and physical Dreame validation remain pending.
+- Enable customized cleaning in Dreame before using explicit room profiles.
+- Select either water volume or numeric wetness; select either cleaning route or custom mopping route.
+- The raw packed shortcut `mopping_settings` value is not written. The documented room-level custom mopping route is used when supported. On robots exposing only the ordinary cleaning route, leave custom mopping route set to inherit.
+- Unsupported or unavailable room settings prevent batch dispatch. Previously applied settings may remain stored when later preparation fails.
+- Physical robot operation and live Home Assistant validation are pending. The release is experimental.
 
-**Release status: Experimental / Pre-release.**
+### Quality assurance
+
+- 203 local tests passed, including 30 new tests.
+- Two targeted regression tests reproduced failures on v0.1.7 before passing on v0.1.8.
+- Manual dispatch, simultaneous triggers, storage errors, map checks, profile validation and action registration tested with isolated HA test doubles.
+- Python, JSON, YAML and ZIP validation completed; tests repeated after archive extraction.
+
+### Upgrade
+
+Disable automatic dispatch, finish active batches and create a Home Assistant backup. Update to v0.1.8, restart Home Assistant, configure the new profile fields and test manual dispatch with a small queue before enabling automatic operation.

@@ -42,7 +42,11 @@
           "interval_hours": "Reinigungsintervall (h, 0 = aus)",
           "cleaning_mode": "Reinigungsart",
           "cleaning_route": "Reinigungsroute",
-          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)",
+          "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
+          "suction_level": "Saugstärke",
+          "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
@@ -60,7 +64,11 @@
           "interval_hours": "Reinigungsintervall (h, 0 = aus)",
           "cleaning_mode": "Reinigungsart",
           "cleaning_route": "Reinigungsroute",
-          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)",
+          "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
+          "suction_level": "Saugstärke",
+          "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
@@ -123,7 +131,11 @@
           "interval_hours": "Reinigungsintervall (h, 0 = aus; leer = unverändert bzw. 0 bei neuem Raum)",
           "cleaning_mode": "Reinigungsart",
           "cleaning_route": "Reinigungsroute",
-          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)"
+          "wetness_level": "Wischfeuchtigkeit (0 = Dreame-Einstellung, 1–32)",
+          "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
+          "suction_level": "Saugstärke",
+          "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
@@ -157,7 +169,7 @@
       "remove_blocked": "Raum hat offene/laufende Aufträge oder Konfiguration ist gesperrt.",
       "invalid_area": "Bereich nicht vorhanden.",
       "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar.",
-      "invalid_profile": "Ungültiges Reinigungsprofil."
+      "invalid_profile": "Ungültiges Profil: Wassermenge oder Feuchtigkeit sowie Reinigungsroute oder individuelle Wischroute auswählen, nicht beides."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",
@@ -209,6 +221,12 @@
       },
       "cancel": {
         "name": "Wartenden Auftrag stornieren"
+      },
+      "clean_now": {
+        "name": "Jetzt reinigen"
+      },
+      "robot_clean_now": {
+        "name": "Jetzt reinigen – {robot}"
       }
     },
     "switch": {
@@ -235,6 +253,32 @@
         "inherit": "Dreame-Einstellung übernehmen",
         "quick": "Schnell",
         "standard": "Normal"
+      }
+    },
+    "room_suction_level": {
+      "options": {
+        "inherit": "Dreame übernehmen",
+        "quiet": "Leise",
+        "standard": "Standard",
+        "strong": "Stark",
+        "turbo": "Turbo"
+      }
+    },
+    "room_water_volume": {
+      "options": {
+        "inherit": "Dreame übernehmen",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch"
+      }
+    },
+    "room_custom_mopping_route": {
+      "options": {
+        "inherit": "Dreame übernehmen",
+        "off": "Aus",
+        "standard": "Standard",
+        "intensive": "Intensiv",
+        "deep": "Tiefenreinigung"
       }
     }
   }

@@ -1,3 +1,53 @@
+DODENA Cleaning Manager v0.1.8 — local regression results
+Python 3.13.5
+
+Baseline v0.1.7:
+----------------------------------------------------------------------
+Ran 173 tests in 0.810s
+
+OK
+
+Targeted failure reproduction on v0.1.7:
+test_final_registry_binding_change (test_manual_and_extended_profiles.ExtendedProfileTests.test_final_registry_binding_change) ... FAIL
+test_route_after_moisture (test_manual_and_extended_profiles.ExtendedProfileTests.test_route_after_moisture) ... ERROR
+
+======================================================================
+ERROR: test_route_after_moisture (test_manual_and_extended_profiles.ExtendedProfileTests.test_route_after_moisture)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/tmp/dcm17/tests/test_manual_and_extended_profiles.py", line 186, in test_route_after_moisture
+    await self.adapter.apply('vacuum.one', [self.room], lambda: True)
+  File "/tmp/dcm17/custom_components/dodena_cleaning_manager/adapters/room_profiles.py", line 122, in apply
+    raise ProfileError('Final profile verification failed')
+_cleaning_manager_test.adapters.room_profiles.ProfileError: Final profile verification failed
+
+======================================================================
+FAIL: test_final_registry_binding_change (test_manual_and_extended_profiles.ExtendedProfileTests.test_final_registry_binding_change)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/tmp/dcm17/tests/test_manual_and_extended_profiles.py", line 198, in test_final_registry_binding_change
+    with self.assertRaises(self.module.ProfileError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ProfileError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.014s
+
+FAILED (failures=1, errors=1)
+
+v0.1.8 full suite:
 test_exact_supported_filenames (test_branding.BrandingTests.test_exact_supported_filenames) ... ok
 test_landscape_wordmark_and_dark_variants (test_branding.BrandingTests.test_landscape_wordmark_and_dark_variants) ... ok
 test_square_icons (test_branding.BrandingTests.test_square_icons) ... ok
@@ -89,6 +139,50 @@ test_three_rooms_across_windows_one_command (test_manager.OptimizationManagerTes
 test_urgent_still_blocked_by_robot (test_manager.OptimizationManagerTests.test_urgent_still_blocked_by_robot) ... ok
 test_urgent_waits_for_half_hour (test_manager.OptimizationManagerTests.test_urgent_waits_for_half_hour) ... ok
 test_wait_survives_reload (test_manager.OptimizationManagerTests.test_wait_survives_reload) ... ok
+test_bad_values_and_conflicts (test_manual_and_extended_profiles.ExtendedDialogTests.test_bad_values_and_conflicts) ... ok
+test_discovery_new_fields (test_manual_and_extended_profiles.ExtendedDialogTests.test_discovery_new_fields) ... ok
+test_new_fields_and_map_dialog_roundtrip (test_manual_and_extended_profiles.ExtendedDialogTests.test_new_fields_and_map_dialog_roundtrip) ... ok
+test_reset_new_fields (test_manual_and_extended_profiles.ExtendedDialogTests.test_reset_new_fields) ... ok
+test_ambiguous_water_target_does_not_fallback (test_manual_and_extended_profiles.ExtendedProfileTests.test_ambiguous_water_target_does_not_fallback) ... ok
+test_final_registry_binding_change (test_manual_and_extended_profiles.ExtendedProfileTests.test_final_registry_binding_change) ... ok
+test_mode_excludes_irrelevant_fields (test_manual_and_extended_profiles.ExtendedProfileTests.test_mode_excludes_irrelevant_fields) ... ok
+test_mopping_route (test_manual_and_extended_profiles.ExtendedProfileTests.test_mopping_route) ... ok
+test_native_water_volume (test_manual_and_extended_profiles.ExtendedProfileTests.test_native_water_volume) ... ok
+test_passes_and_suction (test_manual_and_extended_profiles.ExtendedProfileTests.test_passes_and_suction) ... ok
+test_passes_option_unavailable (test_manual_and_extended_profiles.ExtendedProfileTests.test_passes_option_unavailable) ... ok
+test_raw_mopping_setting_not_written (test_manual_and_extended_profiles.ExtendedProfileTests.test_raw_mopping_setting_not_written) ... ok
+test_route_after_moisture (test_manual_and_extended_profiles.ExtendedProfileTests.test_route_after_moisture) ... ok
+test_station_humidity_alternative (test_manual_and_extended_profiles.ExtendedProfileTests.test_station_humidity_alternative) ... ok
+test_buttons_and_cleanup (test_manual_and_extended_profiles.ManualButtonTests.test_buttons_and_cleanup) ... ok
+test_busy_and_paused_rooms (test_manual_and_extended_profiles.ManualDispatchTests.test_busy_and_paused_rooms) ... ok
+test_cap_and_no_lookahead (test_manual_and_extended_profiles.ManualDispatchTests.test_cap_and_no_lookahead) ... ok
+test_double_click_and_scheduled_trigger (test_manual_and_extended_profiles.ManualDispatchTests.test_double_click_and_scheduled_trigger) ... ok
+test_empty_queue_does_not_collect_due (test_manual_and_extended_profiles.ManualDispatchTests.test_empty_queue_does_not_collect_due) ... ok
+test_manual_bypasses_schedule_and_disabled_auto (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_bypasses_schedule_and_disabled_auto) ... ok
+test_manual_failed_send_is_not_retried (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_failed_send_is_not_retried) ... Batch 93b1114c7f7a488c8b23c65374868e22: dispatch uncertain; manual review required
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.8/custom_components/dodena_cleaning_manager/manager.py", line 368, in dispatch
+    await self.adapter.send(robot, [job['segment'] for job in batch['jobs'].values()])
+  File "/usr/lib/python3.13/unittest/mock.py", line 2321, in _execute_mock_call
+    raise effect
+RuntimeError: uncertain
+ok
+test_manual_guard_after_reservation (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_guard_after_reservation) ... ok
+test_manual_profile_preparation_failure (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_profile_preparation_failure) ... Batch f34f788e24bb4475a2042e505361e67a: room profile preparation failed; no cleaning start
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.8/custom_components/dodena_cleaning_manager/manager.py", line 354, in dispatch
+    await self.room_profiles.apply(robot, selected_rooms, guard)
+  File "/usr/lib/python3.13/unittest/mock.py", line 2321, in _execute_mock_call
+    raise effect
+RuntimeError: unsupported
+ok
+test_manual_shutdown_no_reservation (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_shutdown_no_reservation) ... ok
+test_manual_storage_failure (test_manual_and_extended_profiles.ManualDispatchTests.test_manual_storage_failure) ... ok
+test_one_command_per_robot (test_manual_and_extended_profiles.ManualDispatchTests.test_one_command_per_robot) ... ok
+test_targeted_robot_only (test_manual_and_extended_profiles.ManualDispatchTests.test_targeted_robot_only) ... ok
+test_unknown_robot_rejected (test_manual_and_extended_profiles.ManualDispatchTests.test_unknown_robot_rejected) ... ok
+test_wrong_map (test_manual_and_extended_profiles.ManualDispatchTests.test_wrong_map) ... ok
+test_admin_registration_and_loaded_entry_guard (test_manual_and_extended_profiles.ManualServiceTests.test_admin_registration_and_loaded_entry_guard) ... ok
 test_active_blocks_robot (test_model.ModelTests.test_active_blocks_robot) ... ok
 test_active_room_no_automatic_followup (test_model.ModelTests.test_active_room_no_automatic_followup) ... ok
 test_cancel_does_not_fake_success (test_model.ModelTests.test_cancel_does_not_fake_success) ... ok
@@ -160,9 +254,9 @@ test_invalid_profiles_not_saved (test_room_profiles.ProfileDialogTests.test_inva
 test_old_room_defaults_and_interval (test_room_profiles.ProfileDialogTests.test_old_room_defaults_and_interval) ... ok
 test_profile_survives_map_selection (test_room_profiles.ProfileDialogTests.test_profile_survives_map_selection) ... ok
 test_edit_profile_of_active_room_blocked (test_room_profiles.ProfileDispatchTests.test_edit_profile_of_active_room_blocked) ... ok
-test_failed_preparation_restores_requests_no_start (test_room_profiles.ProfileDispatchTests.test_failed_preparation_restores_requests_no_start) ... Batch 442dc609268440d2a4da36878f82806c: room profile preparation failed; no cleaning start
+test_failed_preparation_restores_requests_no_start (test_room_profiles.ProfileDispatchTests.test_failed_preparation_restores_requests_no_start) ... Batch 747dc5b9a53b4c19b6554882bd08285d: room profile preparation failed; no cleaning start
 Traceback (most recent call last):
-  File "/mnt/data/dodena_cleaning_manager_0.1.7/custom_components/dodena_cleaning_manager/manager.py", line 332, in tick
+  File "/mnt/data/dodena_cleaning_manager_0.1.8/custom_components/dodena_cleaning_manager/manager.py", line 354, in dispatch
     await self.room_profiles.apply(robot, selected_rooms, guard)
   File "/usr/lib/python3.13/unittest/mock.py", line 2321, in _execute_mock_call
     raise effect
@@ -171,9 +265,9 @@ ok
 test_final_confirmation_required (test_room_profiles.ProfileDispatchTests.test_final_confirmation_required) ... ok
 test_mapping_change_after_preparation_blocks_start (test_room_profiles.ProfileDispatchTests.test_mapping_change_after_preparation_blocks_start) ... ok
 test_mixed_profile_batch_one_robot_command (test_room_profiles.ProfileDispatchTests.test_mixed_profile_batch_one_robot_command) ... ok
-test_no_map_no_profile_writes (test_room_profiles.ProfileDispatchTests.test_no_map_no_profile_writes) ... Batch c58a6b1517114ba68c332e92e67de059: room profile preparation failed; no cleaning start
+test_no_map_no_profile_writes (test_room_profiles.ProfileDispatchTests.test_no_map_no_profile_writes) ... Batch 838270e63fe348f3a0b22541b0f94d9e: room profile preparation failed; no cleaning start
 Traceback (most recent call last):
-  File "/mnt/data/dodena_cleaning_manager_0.1.7/custom_components/dodena_cleaning_manager/manager.py", line 330, in tick
+  File "/mnt/data/dodena_cleaning_manager_0.1.8/custom_components/dodena_cleaning_manager/manager.py", line 352, in dispatch
     raise ValueError('Room profiles require explicit numeric map identity')
 ValueError: Room profiles require explicit numeric map identity
 ok
@@ -185,6 +279,6 @@ test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_publis
 test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... ok
 
 ----------------------------------------------------------------------
-Ran 173 tests in 0.664s
+Ran 203 tests in 0.852s
 
 OK

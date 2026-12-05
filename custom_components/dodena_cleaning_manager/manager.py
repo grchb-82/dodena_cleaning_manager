@@ -255,7 +255,7 @@ class Manager:
                 async_dispatcher_send(self.hass, self.signal)
 
     async def tick(self, now):
-        # One persisted dispatch window; no catch-up on restart and no manual bypass.
+        # One persisted automatic dispatch window; no catch-up on restart.
         async with self.lock:
             slot = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
             if (self.closing or self.configuration_pending or not self.configuration_is_current()
@@ -270,85 +270,107 @@ class Manager:
             await self.commit(state)
             if not self.state['enabled']:
                 return
-            # Freeze one deterministic assignment per room for this window.
-            for robot, segment in sorted(room_config.conflicts(self.rooms)):
-                _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
-            effective = room_config.effective_rooms(
-                self.rooms, self.state, self.adapter.ready, self.mapping_valid)
-            for robot, keys in model.groups(self.state, effective).items():
-                if (self.closing or not self.window_is_open(slot)
-                        or not self.configuration_is_current()):
-                    break
-                if not self.adapter.ready(robot):
-                    continue
-                mapped_segments = [room['segment'] for room in effective.values()
-                                   if room['vacuum'] == robot]
-                if len(set(mapped_segments)) != len(mapped_segments):
-                    _LOGGER.error('Duplicate segment mapping for %s; skipping', robot)
-                    continue
-                requested_at = utcnow()
-                try:
-                    plan = optimizer.plan_batch(self.state, effective, robot, keys,
-                                                requested_at, self.policies)
-                except ValueError:
-                    _LOGGER.exception('Invalid batch policy for %s; skipping', robot)
-                    continue
-                if not plan.pending:
-                    continue
-                before_reservation = self.state
-                state = deepcopy(self.state)
-                for key in plan.early:
-                    model.request(state, key, requested_at)
-                batch = model.reserve(state, effective, robot,
-                                      plan.pending + plan.early, requested_at)
-                batch['release_reason'] = plan.reason
-                batch['early_rooms'] = list(plan.early)
-                map_ids = {effective[key].get('map_id') for key in batch['jobs']}
-                if len(map_ids) == 1:
-                    evidence = completion.baseline(self.telemetry(robot), next(iter(map_ids)))
-                    if evidence is not None:
-                        batch['evidence'] = evidence
-                await self.commit(state)  # Durable before external side effect.
-                # Saving yields control; the device may have started elsewhere.
-                # No command was attempted yet, so restoring the jobs is safe.
-                def guard():
-                    return not (self.closing or not self.window_is_open(slot)
-                        or not self.configuration_is_current()
-                        or self.hass.state is CoreState.stopping
-                        or not self.adapter.ready(robot)
-                        or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])
-                        or (batch.get('evidence') and completion.baseline(
-                            self.telemetry(robot), batch['evidence']['map_id']) != batch['evidence']))
+            await self.dispatch(slot=slot)
 
-                prepared = guard()
-                if prepared:
-                    try:
-                        selected_rooms = [effective[key] for key in batch['jobs']]
-                        if any(profiles.explicit(room) for room in selected_rooms):
-                            # Numeric map identity is required for changing shared room entities.
-                            if any(type(room.get('map_id')) is not int for room in selected_rooms):
-                                raise ValueError('Room profiles require explicit numeric map identity')
-                            async with asyncio.timeout(30):
-                                await self.room_profiles.apply(robot, selected_rooms, guard)
-                            prepared = self.room_profiles.confirmed(robot, selected_rooms)
-                    except Exception:
-                        _LOGGER.exception('Batch %s: room profile preparation failed; no cleaning start', batch['id'])
-                        prepared = False
-                if not prepared or not guard():
-                    state = deepcopy(self.state)
-                    model.resolve(state, robot, batch['id'], [], utcnow())
-                    for key in plan.early:
-                        state['rooms'][key] = before_reservation['rooms'][key]
-                    await self.commit(state)
-                    continue
+    async def clean_now(self, robot=None):
+        """Dispatch current pending requests, without generating new work."""
+        async with self.lock:
+            if self.closing or self.configuration_pending or not self.configuration_is_current():
+                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+            if robot is not None and robot not in self.assigned_robots():
+                raise HomeAssistantError('Unknown assigned robot')
+            await self.dispatch(only_robot=robot)
+
+    def assigned_robots(self):
+        return sorted({mapping['vacuum'] for room in self.rooms.values()
+                       for mapping in room_config.mappings(room)})
+
+    async def dispatch(self, *, slot=None, only_robot=None):
+        """Shared dispatch path; caller must hold the coordinator lock."""
+        # Freeze one deterministic assignment per room for this window.
+        for robot, segment in sorted(room_config.conflicts(self.rooms)):
+            _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
+        effective = room_config.effective_rooms(
+            self.rooms, self.state, self.adapter.ready, self.mapping_valid)
+        for robot, keys in model.groups(self.state, effective).items():
+            if only_robot is not None and robot != only_robot:
+                continue
+            if (self.closing or self.configuration_pending
+                    or self.hass.state is CoreState.stopping
+                    or (slot is not None and not self.window_is_open(slot))
+                    or not self.configuration_is_current()):
+                break
+            if not self.adapter.ready(robot):
+                continue
+            mapped_segments = [room['segment'] for room in effective.values()
+                               if room['vacuum'] == robot]
+            if len(set(mapped_segments)) != len(mapped_segments):
+                _LOGGER.error('Duplicate segment mapping for %s; skipping', robot)
+                continue
+            requested_at = utcnow()
+            try:
+                plan = optimizer.plan_batch(self.state, effective, robot, keys,
+                                            requested_at, self.policies, manual=slot is None)
+            except ValueError:
+                _LOGGER.exception('Invalid batch policy for %s; skipping', robot)
+                continue
+            if not plan.pending:
+                continue
+            before_reservation = self.state
+            state = deepcopy(self.state)
+            for key in plan.early:
+                model.request(state, key, requested_at)
+            batch = model.reserve(state, effective, robot,
+                                  plan.pending + plan.early, requested_at)
+            batch['release_reason'] = plan.reason
+            batch['early_rooms'] = list(plan.early)
+            map_ids = {effective[key].get('map_id') for key in batch['jobs']}
+            if len(map_ids) == 1:
+                evidence = completion.baseline(self.telemetry(robot), next(iter(map_ids)))
+                if evidence is not None:
+                    batch['evidence'] = evidence
+            await self.commit(state)  # Durable before external side effect.
+            # Saving yields control; the device may have started elsewhere.
+            # No command was attempted yet, so restoring the jobs is safe.
+            def guard():
+                return not (self.closing or self.configuration_pending
+                    or (slot is not None and not self.window_is_open(slot))
+                    or not self.configuration_is_current()
+                    or self.hass.state is CoreState.stopping
+                    or not self.adapter.ready(robot)
+                    or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])
+                    or (batch.get('evidence') and completion.baseline(
+                        self.telemetry(robot), batch['evidence']['map_id']) != batch['evidence']))
+
+            prepared = guard()
+            if prepared:
                 try:
-                    async with asyncio.timeout(30):
-                        await self.adapter.send(robot, [job['segment'] for job in batch['jobs'].values()])
+                    selected_rooms = [effective[key] for key in batch['jobs']]
+                    if any(profiles.explicit(room) for room in selected_rooms):
+                        # Numeric map identity is required for changing shared room entities.
+                        if any(type(room.get('map_id')) is not int for room in selected_rooms):
+                            raise ValueError('Room profiles require explicit numeric map identity')
+                        async with asyncio.timeout(30):
+                            await self.room_profiles.apply(robot, selected_rooms, guard)
+                        prepared = self.room_profiles.confirmed(robot, selected_rooms)
                 except Exception:
-                    _LOGGER.exception('Batch %s: dispatch uncertain; manual review required', batch['id'])
-                    status = 'uncertain'
-                else:
-                    status = 'sent'
+                    _LOGGER.exception('Batch %s: room profile preparation failed; no cleaning start', batch['id'])
+                    prepared = False
+            if not prepared or not guard():
                 state = deepcopy(self.state)
-                state['active'][robot]['status'] = status
+                model.resolve(state, robot, batch['id'], [], utcnow())
+                for key in plan.early:
+                    state['rooms'][key] = before_reservation['rooms'][key]
                 await self.commit(state)
+                continue
+            try:
+                async with asyncio.timeout(30):
+                    await self.adapter.send(robot, [job['segment'] for job in batch['jobs'].values()])
+            except Exception:
+                _LOGGER.exception('Batch %s: dispatch uncertain; manual review required', batch['id'])
+                status = 'uncertain'
+            else:
+                status = 'sent'
+            state = deepcopy(self.state)
+            state['active'][robot]['status'] = status
+            await self.commit(state)

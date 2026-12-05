@@ -1,6 +1,6 @@
 # DODENA Cleaning Manager
 
-Version **0.1.7 – Individuelle Raumreinigungsprofile (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.8 – Erweiterte Raumprofile und Jetzt reinigen (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Branding
 
@@ -11,6 +11,10 @@ Das freigegebene Saugroboter-Icon mit rundem DODENA-Symbol wird als `brand/icon.
 Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die vom Cleaning Manager angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag, keine Frontend-Patches, keine eigenen HTTP-Endpunkte. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
+
+### Update auf 0.1.8
+
+Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Neue Profile im Raumdialog konfigurieren und die manuelle Sammelauslösung zunächst mit wenigen geeigneten Räumen testen.
 
 ### Update von 0.1.5
 
@@ -35,7 +39,7 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 - Intervallprüfung läuft auch bei ausgeschaltetem Sammelversand weiter. Ohne bisherige Reinigung wird ein Raum mit positivem Intervall beim nächsten Termin fällig. Stornierung verschiebt die automatische Fälligkeit um das Intervall, ohne eine Reinigung vorzutäuschen.
 - Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
 - Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.5 wertet bei ausreichend korrelierbaren Daten eine Reinigung automatisch aus.** Bei fehlendem Startnachweis, fehlenden Segmentdaten, uneindeutiger Historie oder einem Neustart während der Reinigung bleibt die manuelle oder extern verifizierte Abschlussmeldung erforderlich. Ohne Bestätigung wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
-- Reinigungsmodus, Saugstärke und Wassermenge werden nicht geändert. Die Einstellungen der Dreame-Integration/des Roboters gelten. Keine Raumbelegungslogik, Kartenumschaltung oder automatische Veränderung von Dreame-Einstellungen in dieser Version. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
+- Explizit konfigurierte Raumprofile werden vor dem Start über Dreame-Raumentitäten angewendet. Keine Raumbelegungslogik, keine automatische Kartenumschaltung und keine Änderungen globaler Dreame-Einstellungen. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
 - Raumgeräte enthalten drei Zeitstempel, drei Binärsensoren, einen Intervallregler, zwei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
 - Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Räume ohne wartende oder laufende Aufträge können gelöscht werden. Mit dem Raumschalter lässt sich ein Raum pausieren, ohne seine Zuordnung oder Warteschlange zu verlieren.
 
@@ -54,7 +58,7 @@ Konfigurationsänderungen sind mit dem Sammelversand und Auftragsanforderungen s
 
 Quellen: https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/vacuum.py ; https://contributors.home-assistant.io/core/entities/registry/ ; https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/device_registry.py
 
-## Individuelle Raumreinigungsprofile (0.1.7)
+## Individuelle Raumreinigungsprofile
 
 Unter **Konfigurieren → Raum bearbeiten / Raum hinzufügen** (auch bei direkter Dreame-Raumerkennung) stehen drei neue Einstellungen neben dem vorhandenen Reinigungsintervall zur Verfügung:
 
@@ -64,11 +68,22 @@ Unter **Konfigurieren → Raum bearbeiten / Raum hinzufügen** (auch bei direkte
 | Reinigungsroute | Dreame-Einstellung übernehmen, Schnell (`quick`), Normal (`standard`) |
 | Wischfeuchtigkeit | 0 = übernehmen; 1–32 = gewünschter Wert, keine Prozentangabe |
 
-Bestehende Räume übernehmen standardmäßig unverändert ihre Dreame-Einstellungen. Bei expliziten Profilen muss die individuelle Raumreinigung in Dreame (`switch.<robot>_customized_cleaning`) bereits aktiviert sein. Die Integration schaltet sie nicht selbst ein oder aus. Die konkrete Option und der Feuchtigkeitsbereich werden anhand der tatsächlichen Dreame-Raumentitäten des ausgewählten Roboters geprüft. Insbesondere „erst saugen, dann wischen“ kann global verfügbar sein, ohne als Raumoption verfügbar zu sein. Nicht unterstützte Optionen werden nicht stillschweigend ersetzt. Bei explizitem „nur saugen“ wird die konfigurierte Wischfeuchtigkeit nicht an den Roboter übertragen.
+Bestehende Räume übernehmen standardmäßig unverändert ihre Dreame-Einstellungen. Bei expliziten Profilen muss die individuelle Raumreinigung in Dreame (`switch.<robot>_customized_cleaning`) bereits aktiviert sein. Die Integration schaltet sie nicht selbst ein oder aus. Die konkrete Option und der Feuchtigkeitsbereich werden anhand der tatsächlichen Dreame-Raumentitäten des ausgewählten Roboters geprüft. Insbesondere „erst saugen, dann wischen“ kann global verfügbar sein, ohne als Raumoption verfügbar zu sein. Nicht unterstützte Optionen werden nicht stillschweigend ersetzt. Bei explizitem „nur saugen“ werden Wischparameter nicht übertragen; bei explizitem „nur wischen“ wird die Saugstärke nicht übertragen.
 
-Nach Freigabe und persistenter Reservierung eines Sammelauftrags werden die gewünschten Raumparameter über `select.select_option` und `number.set_value` eingestellt und anhand der HA-Zustände überprüft. Die Entitätszuordnung verwendet die Dreame-Registry-Unique-ID und das zugehörige Gerät sowie den Config-Eintrag, nicht frei umbenennbare Entity-IDs. Bei numerisch bestätigter aktiver Karte, verfügbaren Optionen, erfolgreicher Vorbereitung und weiterhin offenem XX:30-Fenster folgt genau ein `vacuum_clean_segment`-Befehl für alle ausgewählten Räume. Unterschiedliche Profile führen nicht zu Einzelstarts. Bei Fehlern vor dem Reinigungsbefehl bleiben die Aufträge wartend; Details stehen im HA-Protokoll. Ein bereits ausgelöster Reinigungsbefehl mit unklarem Ergebnis wird wie bisher manuell geprüft.
+### Erweiterte Parameter (0.1.8)
 
-**Hinweis:** Dreame speichert geänderte Raumparameter dauerhaft, auch wenn ein späterer Vorbereitungsschritt scheitert. „Übernehmen“ bedeutet keine weiteren Änderungen, nicht Wiederherstellung früherer Einstellungen. Es gibt keinen automatischen Rollback von Roboterparametern. Die HA-Zustandsprüfung ist keine unabhängige physische Bestätigung; externe Änderungen in der Dreame-App können nicht atomar ausgeschlossen werden. Keine automatische Kartenumschaltung, keine Änderungen an Saugstärke, Moppwäsche, CleanGenius oder sonstigen globalen Einstellungen. Ersatzroboter verwenden dieselben logischen Raumprofile, sofern unterstützt; andernfalls bleibt der Sammelauftrag offen. Kein automatischer Wechsel zu einem anderen Roboter im selben Zeitfenster nach fehlgeschlagener Vorbereitung.
+| Feld | Werte / Bedeutung |
+|---|---|
+| Reinigungsdurchgänge | 0 = übernehmen; 1, 2 oder 3 innerhalb eines Auftrags (`1x`–`3x`) |
+| Saugstärke | übernehmen, leise, standard, stark, turbo |
+| Wassermenge | übernehmen, niedrig, mittel, hoch; alternativ zur numerischen Wischfeuchtigkeit |
+| Individuelle Wischroute (Mopping Settings) | übernehmen, aus, standard, intensiv, tief; nur bei öffentlicher Dreame-Raumentität `custom_mopping_route` |
+
+Die Wassermenge wird bei fehlender `water_volume`-Raumentität über die dreistufige `mop_pad_humidity`-Raumentität eingestellt (slightly_dry / moist / wet). Eine mehrdeutige oder nicht verfügbare Entität wird nicht durch einen anderen Schreibweg umgangen. Wassermenge und numerische Feuchtigkeit können nicht gleichzeitig explizit eingestellt werden. Ebenso sind die normale Reinigungsroute und die individuelle Wischroute alternative Parameter. Zum Wechsel des Parameters zuerst den anderen Wert auf Übernehmen (bzw. 0) setzen. Bei Herbert ist in der vorliegenden Diagnose keine `custom_mopping_route`-Raumentität verfügbar; dort die individuelle Wischroute auf Übernehmen lassen und Schnell/Normal über die Reinigungsroute wählen. Der rohe, zusammengesetzte Shortcut-Wert `mopping_settings` wird nicht geschrieben; er besitzt keine verifizierte öffentliche, universelle Schreibschnittstelle. Die Wischroute steuert den unterstützten Teil dieses Werts über die Herstellerintegration. Die tatsächliche Verfügbarkeit wird vor jedem Versand geprüft. Feuchtigkeit wird vor der Route eingestellt, danach werden alle Einstellungen gemeinsam geprüft.
+
+Nach Freigabe und persistenter Reservierung eines Sammelauftrags werden die gewünschten Raumparameter über `select.select_option` und `number.set_value` eingestellt und anhand der HA-Zustände überprüft. Die Entitätszuordnung verwendet die Dreame-Registry-Unique-ID und das zugehörige Gerät sowie den Config-Eintrag, nicht frei umbenennbare Entity-IDs. Bei numerisch bestätigter aktiver Karte, verfügbaren Optionen, erfolgreicher Vorbereitung und weiterhin gültiger automatischer oder manueller Versandfreigabe folgt genau ein `vacuum_clean_segment`-Befehl für alle ausgewählten Räume. Unterschiedliche Profile führen nicht zu Einzelstarts. Bei Fehlern vor dem Reinigungsbefehl bleiben die Aufträge wartend; Details stehen im HA-Protokoll. Ein bereits ausgelöster Reinigungsbefehl mit unklarem Ergebnis wird wie bisher manuell geprüft.
+
+**Hinweis:** Dreame speichert geänderte Raumparameter dauerhaft, auch wenn ein späterer Vorbereitungsschritt scheitert. „Übernehmen“ bedeutet keine weiteren Änderungen, nicht Wiederherstellung früherer Einstellungen. Es gibt keinen automatischen Rollback von Roboterparametern. Die HA-Zustandsprüfung ist keine unabhängige physische Bestätigung; externe Änderungen in der Dreame-App können nicht atomar ausgeschlossen werden. Keine automatische Kartenumschaltung, keine Änderungen an globaler Saugstärke, Moppwäsche, CleanGenius oder sonstigen globalen Einstellungen. Ersatzroboter verwenden dieselben logischen Raumprofile, sofern unterstützt; andernfalls bleibt der Sammelauftrag offen. Kein automatischer Wechsel zu einem anderen Roboter im selben Zeitfenster nach fehlgeschlagener Vorbereitung.
 
 Update: Backup erstellen, Sammelversand deaktivieren, aktive Aufträge abschließen, Dateien aktualisieren und HA neu starten. Bestehende Räume und Intervalle bleiben erhalten. Zuerst ein kleines Profil mit aktivierter individueller Raumreinigung testen. Erst dann automatischen Versand wieder aktivieren.
 
@@ -110,7 +125,7 @@ Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfiguriere
 | Raumfläche | 0 m² | 0–10.000 m²; unbekannte Fläche zählt nicht mit |
 | Abweichende Wartezeit pro Raum | 0 h | 0 = Roboterstandard, sonst 1–720 h |
 
-Die Freigabekriterien sind **ODER**-verknüpft: Mindestanzahl, konfigurierte Mindestfläche der wartenden Räume, abgelaufene Wartefrist oder zugelassener dringender Auftrag. Die Wartefrist ist ein Freigabekriterium, keine garantierte Startzeit: Es wird nur XX:30 geprüft, eine volle Stunde nach Fristablauf ist daher möglich; belegte Roboter, Obergrenzen, ausstehende Bestätigung oder Fehler können weiter verzögern. Überfällige Räume haben Vorrang, danach dringende und anschließend die frühesten Fristen. Die Obergrenze gilt für die gesamte tatsächlich ausgewählte Segmentliste. Ein nicht versendeter Raum bleibt in der Warteschlange. Die Mindestfläche bezieht sich auf die wartenden Räume vor Anwendung der Obergrenze, nicht auf eine garantierte gereinigte Fläche.
+Die Freigabekriterien sind **ODER**-verknüpft: Mindestanzahl, konfigurierte Mindestfläche der wartenden Räume, abgelaufene Wartefrist oder zugelassener dringender Auftrag. Die Wartefrist ist ein Freigabekriterium, keine garantierte Startzeit: Automatisch wird nur XX:30 geprüft, eine volle Stunde nach Fristablauf ist daher möglich; belegte Roboter, Obergrenzen, ausstehende Bestätigung oder Fehler können weiter verzögern. Überfällige Räume haben Vorrang, danach dringende und anschließend die frühesten Fristen. Die Obergrenze gilt für die gesamte tatsächlich ausgewählte Segmentliste. Ein nicht versendeter Raum bleibt in der Warteschlange. Die Mindestfläche bezieht sich auf die wartenden Räume vor Anwendung der Obergrenze, nicht auf eine garantierte gereinigte Fläche.
 
 Vorausschau ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
 
@@ -122,9 +137,27 @@ Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen.
 
 Vor dem Update Home Assistant sichern, den automatischen Versand deaktivieren und aktive Aufträge auflösen. Dateien ersetzen, HA neu starten, Integration nicht löschen. Vorhandene Raum-IDs, Entitäts-IDs, Intervalle, wartende und aktive Aufträge bleiben im bisherigen Speicherformat erhalten. Alte wartende Aufträge werden als nicht dringend behandelt, ihr ursprünglicher Zeitstempel dient als Wartebeginn. Neue Einstellungen verwenden die oben genannten Standardwerte, auch bei vorhandenen Robotern; der zentrale Versandschalter behält seinen gespeicherten Zustand. Für unverändertes bisheriges Verhalten Sammeloptimierung pro Roboter ausschalten. Nach Überprüfung wieder aktivieren.
 
+## Jetzt reinigen (0.1.8)
+
+Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter und zeitliche bzw. mengenbezogene Mindestfreigaben werden bewusst umgangen. Eine konfigurierte maximale Raumzahl gilt auch beim manuellen Versand. Die Zuordnung einschließlich Ersatzrobotern folgt der normalen Auswahlreihenfolge; der roboterbezogene Button filtert die ausgewählte Zuordnung, er erzwingt keinen Wechsel zu diesem Roboter. Bei belegtem oder nicht erreichbarem Roboter, falscher Karte oder ungeklärtem aktivem Batch erfolgt kein Start. Der Button löst keinen späteren Nachholstart aus. Erneut drücken oder den automatischen Versand verwenden. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
+
+Alle Roboter:
+
+```yaml
+action: dodena_cleaning_manager.clean_now
+```
+
+Nur ein Roboter:
+
+```yaml
+action: dodena_cleaning_manager.clean_now
+data:
+  robot: vacuum.herbert
+```
+
 ## Automationsaktionen
 
-Die drei integrationsweiten Aktionen erfordern bei direkten Benutzeraufrufen Administratorrechte; HA-interne Automationen ohne Benutzerkontext bleiben möglich. Raum-Schaltflächen verwenden die normalen HA-Entitätsberechtigungen. `successful_rooms` muss eine Liste sein.
+Die integrationsweiten Aktionen erfordern bei direkten Benutzeraufrufen Administratorrechte; HA-interne Automationen ohne Benutzerkontext bleiben möglich. Raum-Schaltflächen verwenden die normalen HA-Entitätsberechtigungen. `successful_rooms` muss eine Liste sein.
 
 ```yaml
 action: dodena_cleaning_manager.request_cleaning

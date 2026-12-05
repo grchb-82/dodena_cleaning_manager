@@ -14,6 +14,10 @@ class ProfileError(RuntimeError):
     """Requested settings cannot be confirmed."""
 
 
+class MissingRoomEntity(ProfileError):
+    """No registry entry exists for this room property."""
+
+
 class RoomProfiles:
     def __init__(self, hass):
         self.hass = hass
@@ -36,8 +40,10 @@ class RoomProfiles:
             # Never infer a writable target from a user-renamable entity ID.
             if pattern.search(unique):
                 matches.append(entry.entity_id)
+        if not matches:
+            raise MissingRoomEntity(f'Missing room entity: {segment}/{field}')
         if len(matches) != 1:
-            raise ProfileError(f'Ambiguous or missing room entity: {segment}/{field}')
+            raise ProfileError(f'Ambiguous room entity: {segment}/{field}')
         return matches[0]
 
     def customized(self, robot):
@@ -69,10 +75,32 @@ class RoomProfiles:
             raise ProfileError('Enable Dreame customized cleaning before using room profiles')
         result = []
         for room in rooms:
-            for field, value in explicit(room).items():
-                if field == 'wetness_level' and room.get('cleaning_mode') == 'sweeping':
+            settings = explicit(room)
+            # Moisture setters may reset the route. Apply routes last and
+            # verify all values together after the final write.
+            order = ('cleaning_mode', 'cleaning_times', 'suction_level',
+                     'wetness_level', 'water_volume', 'cleaning_route', 'custom_mopping_route')
+            mode = room.get('cleaning_mode', 'inherit')
+            for field in order:
+                if field not in settings:
                     continue
-                entity = self.entity(robot, room['segment'], field)
+                if mode == 'sweeping' and field in ('wetness_level', 'water_volume', 'custom_mopping_route'):
+                    continue
+                if mode == 'mopping' and field == 'suction_level':
+                    continue
+                value = settings[field]
+                if field == 'cleaning_times':
+                    value = f'{value}x'
+                try:
+                    entity = self.entity(robot, room['segment'], field)
+                except MissingRoomEntity:
+                    if field != 'water_volume':
+                        raise
+                    # Self-wash models expose this alternative three-level
+                    # control instead of water_volume. It may change wetness.
+                    field = 'mop_pad_humidity'
+                    value = {'low': 'slightly_dry', 'medium': 'moist', 'high': 'wet'}[value]
+                    entity = self.entity(robot, room['segment'], field)
                 self.check_value(entity, field, value)
                 result.append((entity, field, value, room['segment']))
         if len({item[0] for item in result}) != len(result):
@@ -118,5 +146,5 @@ class RoomProfiles:
                 await asyncio.sleep(0.5)
             else:
                 raise ProfileError(f'Room setting not confirmed: {entity}')
-        if not guard() or not self.confirmed(robot, rooms):
+        if not guard() or self.plan(robot, rooms) != plan or not self.confirmed(robot, rooms):
             raise ProfileError('Final profile verification failed')

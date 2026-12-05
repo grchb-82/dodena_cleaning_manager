@@ -28,6 +28,13 @@ def profile_schema(current=None):
         field('cleaning_route'):
             selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.ROUTES), translation_key='room_cleaning_route')),
         field('wetness_level'): number_selector(0, 32),
+        field('cleaning_times'): number_selector(0, 3),
+        field('suction_level'):
+            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.SUCTION), translation_key='room_suction_level')),
+        field('water_volume'):
+            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.WATER), translation_key='room_water_volume')),
+        field('custom_mopping_route'):
+            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MOPPING), translation_key='room_custom_mopping_route')),
     }
 
 

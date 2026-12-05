@@ -42,7 +42,11 @@
           "interval_hours": "Cleaning interval (h, 0 = off)",
           "cleaning_mode": "Cleaning mode",
           "cleaning_route": "Cleaning route",
-          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)",
+          "cleaning_times": "Cleaning passes (0 = inherit)",
+          "suction_level": "Suction level",
+          "water_volume": "Water volume (alternative to numeric wetness)",
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
@@ -60,7 +64,11 @@
           "interval_hours": "Cleaning interval (h, 0 = off)",
           "cleaning_mode": "Cleaning mode",
           "cleaning_route": "Cleaning route",
-          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)",
+          "cleaning_times": "Cleaning passes (0 = inherit)",
+          "suction_level": "Suction level",
+          "water_volume": "Water volume (alternative to numeric wetness)",
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
@@ -123,7 +131,11 @@
           "interval_hours": "Cleaning interval (h, 0 = off; blank = unchanged or 0 for a new room)",
           "cleaning_mode": "Cleaning mode",
           "cleaning_route": "Cleaning route",
-          "wetness_level": "Mop wetness (0 = inherit, 1–32)"
+          "wetness_level": "Mop wetness (0 = inherit, 1–32)",
+          "cleaning_times": "Cleaning passes (0 = inherit)",
+          "suction_level": "Suction level",
+          "water_volume": "Water volume (alternative to numeric wetness)",
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
@@ -157,7 +169,7 @@
       "remove_blocked": "Room has unresolved work or configuration is locked.",
       "invalid_area": "Area not found.",
       "no_segments": "No unambiguous segments on the selected map.",
-      "invalid_profile": "Invalid room cleaning profile."
+      "invalid_profile": "Invalid profile: choose either water volume or wetness, and either cleaning route or custom mopping route."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
@@ -209,6 +221,12 @@
       },
       "cancel": {
         "name": "Cancel pending request"
+      },
+      "clean_now": {
+        "name": "Clean now"
+      },
+      "robot_clean_now": {
+        "name": "Clean now – {robot}"
       }
     },
     "switch": {
@@ -235,6 +253,32 @@
         "inherit": "Inherit Dreame setting",
         "quick": "Quick",
         "standard": "Standard"
+      }
+    },
+    "room_suction_level": {
+      "options": {
+        "inherit": "Inherit",
+        "quiet": "Quiet",
+        "standard": "Standard",
+        "strong": "Strong",
+        "turbo": "Turbo"
+      }
+    },
+    "room_water_volume": {
+      "options": {
+        "inherit": "Inherit",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "room_custom_mopping_route": {
+      "options": {
+        "inherit": "Inherit",
+        "off": "Off",
+        "standard": "Standard",
+        "intensive": "Intensive",
+        "deep": "Deep"
       }
     }
   }
