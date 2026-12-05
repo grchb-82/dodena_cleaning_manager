@@ -1,41 +1,34 @@
-# DODENA Cleaning Manager v0.1.2
+# DODENA Cleaning Manager v0.1.3
 
-**Experimental release.** This release adds resource-aware batching to reduce separate robot starts. It does not claim measured water savings or verified hardware compatibility.
+## Batch sensor isolation and local branding
 
-## Fixes (prioritized)
+Experimental release based on v0.1.2. The existing hourly batch optimization remains unchanged.
 
-- Preserve the original waiting age and urgency when a failed batch is merged into a newer pending request, while retaining the newer request ID.
-- Snapshot room mappings and compare the current options before dispatch so that in-place changes cannot bypass the stale-configuration guard.
-- Reject fractional segment IDs rather than silently coercing them to integers; use validated number selectors for new settings.
+### Fixed
 
-## Added
+- The active-batch sensor now publishes a deep copy of its batch data rather than exposing the coordinator's mutable queue. In-process consumers cannot accidentally modify the underlying batch state through the returned attributes.
+- Added regression coverage for nested mutation and snapshot isolation. Both tests reproduced the issue on v0.1.2 before the fix.
 
-- Per-robot batch optimization with a default minimum of three distinct pending rooms and a four-hour release deadline.
-- Optional area threshold, maximum room count, per-room area and waiting-time overrides, and urgent requests.
-- Opt-in lookahead that fills an already released batch with soon-due rooms, without triggering a standalone cleaning.
-- German and English options flow labels.
-- Queue attributes for urgency and original waiting time; active batches report their release reason and early rooms.
-- Pure `optimizer.py` module, independent of Home Assistant and the robot adapter.
+### Added
 
-## Safety and compatibility
+- Approved black robot vacuum icon with the circular DODENA badge, supplied in 256 × 256 and 512 × 512 PNG formats. The original composition is retained.
+- Original DODENA wordmark for the native Home Assistant device header, with standard and high-resolution assets. The transparent original is trimmed and proportionally resized; dark-mode variants retain the original colors on a white backing.
+- Native local brand assets under `custom_components/dodena_cleaning_manager/brand/`. No frontend patches, additional HTTP endpoints or runtime dependencies are required.
+- Tests for supported filenames, PNG integrity and asset dimensions.
 
-- Dispatch remains restricted to local XX:30 windows, at most one segment command per robot per window. Urgency does not bypass this schedule or robot readiness.
-- Reservations are verified in persistent storage before sending. Existing restart and uncertain-dispatch safeguards remain in place.
-- Overdue jobs precede new urgent work. Unselected rooms remain pending. A waiting deadline releases work at a scheduled check; it is not a guaranteed start time.
-- If a reserved batch is safely cancelled before a command attempt, speculative lookahead rooms are restored.
-- The Dreame adapter, integration domain, room identifiers and existing entity unique IDs remain unchanged. No storage schema migration is necessary; absent optional fields use defaults.
+### Compatibility and upgrade
 
-## Upgrade notes
+- Minimum targeted Home Assistant version remains 2026.10.0. Local branding is supported by Home Assistant starting in 2026.3.
+- Back up Home Assistant, disable automatic dispatch, resolve active batches, replace the integration files (including the `brand` folder), and restart Home Assistant. Do not remove the integration entry. Verify the update before re-enabling automatic dispatch.
+- Existing room mappings, entity IDs, queue storage format, intervals and batch policies are unchanged.
+- Device header branding applies to devices created by Cleaning Manager. Devices owned by Dreame or other integrations keep their respective branding. Actual display is controlled by Home Assistant's frontend and may be cached.
 
-Back up Home Assistant, disable automatic dispatch, resolve active batches and replace the integration files without deleting the config entry. Restart Home Assistant. Optimization defaults apply to both new and existing robots; the global dispatch switch retains its saved value. Disable per-robot optimization to restore the previous send-all-pending behavior. Configure and verify room mappings before re-enabling dispatch.
+### Validation
 
-## Validation
+All 70 local tests passed: 65 existing tests, 2 new sensor regression tests and 3 branding tests. The original tests were preserved byte-for-byte. The regression and packaging checks do not substitute for a real Home Assistant runtime test. Physical robot testing, actual UI rendering and Marketplace approval remain unverified.
 
-65 local unit/regression tests passed: 33 previous scenarios (legacy-policy fixture and intentional retry-age assertion updated), plus 32 additional tests. Python compilation, JSON/YAML parsing, German/English translation-key parity, baseline file comparison and fresh ZIP extraction tests were performed. See `QUALITY_REPORT.md` and `TEST_RESULTS.txt`.
+### Known limitations
 
-## Known limitations
-
-- No real Home Assistant runtime, options flow rendering, physical robot, or Marketplace acceptance test was performed.
-- Automatic verification of successfully cleaned rooms is still not implemented; resolve active batches manually or using verified external automation.
-- No separate vacuum/mop intervals or dynamic cleaning mode switching. The documented Dreame segment action has no direct cleaning-mode parameter; device-specific capability and state handling need verification.
-- No map switching/validation, Matter support, water metering, or control of internal mop-washing frequency. Water savings depend on actual robot behavior and are not measured by this release.
+- Successful room cleaning still requires manual or externally verified confirmation.
+- No automatic map validation, cleaning history reconciliation, separate vacuum/mop dispatch or Matter adapter yet.
+- Actual mop washing and water consumption are controlled by the robot; no change to physical cleaning settings is included in this release.

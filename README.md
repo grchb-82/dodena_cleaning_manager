@@ -1,13 +1,27 @@
 # DODENA Cleaning Manager
 
-Version **0.1.2 – experimentelle Sammeloptimierung**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.3 – Branding und Sensor-Korrektur (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## Branding (neu in 0.1.3)
+
+![DODENA Cleaning Manager](custom_components/dodena_cleaning_manager/brand/icon.png)
+
+Das freigegebene Saugroboter-Icon mit rundem DODENA-Symbol wird als `brand/icon.png` und `brand/icon@2x.png` lokal ausgeliefert. Das originale DODENA-Schriftlogo (ohne Roboter) liegt als `brand/logo.png` und `brand/logo@2x.png` vor. Die Schriftlogo-Dateien sind proportional skaliert und auf den sichtbaren Inhalt zugeschnitten; für dunkle Oberflächen gibt es Varianten mit weißem Hintergrund, damit das schwarze DOD sichtbar bleibt. Das Saugroboter-Icon wurde lediglich proportional verkleinert, nicht neu gestaltet.
+
+Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die vom Cleaning Manager angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag, keine Frontend-Patches, keine eigenen HTTP-Endpunkte. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
+
+Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
+
+### Update von 0.1.2
+
+Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateien einschließlich `brand/` ersetzen und Home Assistant neu starten; Integration nicht löschen. Speicherformat, Entitäts-IDs, Reinigungsintervalle, Roboterzuordnungen und Sammelregeln bleiben unverändert. Nach Prüfung des Updates den Versand wieder aktivieren.
 
 ## Installation
 
 1. Den Inhalt dieses Repositorys nach GitHub in ein eigenes Repository `dodena_cleaning_manager` hochladen, oder den Ordner `custom_components/dodena_cleaning_manager` direkt unter `/config/custom_components/` kopieren. Für den Marketplace ist ein veröffentlichter GitHub-Link erforderlich; eine Katalogfreigabe liegt nicht vor.
 2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA Cleaning Manager.
 3. Optional die neun vorbereiteten Räume anlegen. Über Konfigurieren Räume hinzufügen/bearbeiten. Pro Raum Dreame-`vacuum`-Entität und Segment-ID eintragen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
-4. **Alle Segmente eines Roboters müssen auf derselben aktiven Karte liegen.** Mehrere Karten pro Roboter, Kartenwechsel und automatische Kartenvalidierung sind in 0.1.2 nicht implementiert. Segment-IDs in der Dreame-Integration prüfen. Matter wird noch nicht unterstützt.
+4. **Alle Segmente eines Roboters müssen auf derselben aktiven Karte liegen.** Mehrere Karten pro Roboter, Kartenwechsel und automatische Kartenvalidierung sind in 0.1.3 nicht implementiert. Segment-IDs in der Dreame-Integration prüfen. Matter wird noch nicht unterstützt.
 5. Unter den Raumgeräten die Reinigungsintervalle (0–720 h, 0 deaktiviert) setzen und bei Bedarf Aufträge anfordern. Anfangs sind Intervalle und Sammelversand deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
 
 ## Verhalten
@@ -16,7 +30,7 @@ Version **0.1.2 – experimentelle Sammeloptimierung**. Eigenständige Auftragsv
 - Manuelle Anforderungen sammeln sich sofort; kein direkter Start. Mehrfache wartende Anforderungen pro Raum werden zusammengefasst. Neue Anforderungen während eines aktiven Auftrags bleiben als separate Folgeanforderungen gespeichert.
 - Intervallprüfung läuft auch bei ausgeschaltetem Sammelversand weiter. Ohne bisherige Reinigung wird ein Raum mit positivem Intervall beim nächsten Termin fällig. Stornierung verschiebt die automatische Fälligkeit um das Intervall, ohne eine Reinigung vorzutäuschen.
 - Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
-- Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.2 verlangt eine manuelle oder extern verifizierte Abschlussmeldung.** Ohne diese wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
+- Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.3 verlangt eine manuelle oder extern verifizierte Abschlussmeldung.** Ohne diese wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
 - Reinigungsmodus, Saugstärke und Wassermenge werden nicht geändert. Die Einstellungen der Dreame-Integration/des Roboters gelten. Keine Raumbelegungslogik, Kartenumschaltung oder automatische Auswertung der Reinigungshistorie in dieser Version. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
 - Raumgeräte enthalten drei Zeitstempel, drei Binärsensoren, einen Intervallregler und zwei Schaltflächen. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID und Status, Versandschalter. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
 - Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Löschen einzelner Räume ist noch nicht implementiert. Räume lassen sich durch Entfernen der Roboterzuordnung und Intervall 0 deaktivieren.

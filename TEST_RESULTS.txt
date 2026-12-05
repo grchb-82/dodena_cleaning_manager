@@ -1,3 +1,52 @@
+BASELINE:
+65 tests passed before changes.
+
+REPRODUCTION BEFORE FIX (expected failures):
+test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated) ... FAIL
+test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... FAIL
+
+======================================================================
+FAIL: test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.3/tests/test_sensor.py", line 55, in test_published_attributes_are_isolated
+    self.assertEqual(self.active, before)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {} != {'vacuum.one': {'id': 'batch1', 'status': [59 chars] []}}
+- {}
++ {'vacuum.one': {'early_rooms': [],
++                 'id': 'batch1',
++                 'jobs': {'kitchen': {'segment': 1}},
++                 'status': 'sent'}}
+
+======================================================================
+FAIL: test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/dodena_cleaning_manager_0.1.3/tests/test_sensor.py", line 61, in test_snapshot_does_not_change_with_manager
+    self.assertEqual(published['vacuum.one']['status'], 'sent')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'uncertain' != 'sent'
+- uncertain
++ sent
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.007s
+
+FAILED (failures=2)
+
+AFTER FIX:
+
+----------------------------------------------------------------------
+Ran 67 tests in 0.150s
+
+OK
+
+FINAL REGRESSION:
+test_exact_supported_filenames (test_branding.BrandingTests.test_exact_supported_filenames) ... ok
+test_landscape_wordmark_and_dark_variants (test_branding.BrandingTests.test_landscape_wordmark_and_dark_variants) ... ok
+test_square_icons (test_branding.BrandingTests.test_square_icons) ... ok
 test_busy_and_stale_resolution_refused (test_manager.ManagerTests.test_busy_and_stale_resolution_refused) ... ok
 test_busy_or_unavailable_keeps_pending (test_manager.ManagerTests.test_busy_or_unavailable_keeps_pending) ... ok
 test_concurrent_ticks_send_once (test_manager.ManagerTests.test_concurrent_ticks_send_once) ... ok
@@ -63,8 +112,10 @@ test_room_specific_deadline (test_optimizer.OptimizerTests.test_room_specific_de
 test_unknown_area_does_not_inflate_total (test_optimizer.OptimizerTests.test_unknown_area_does_not_inflate_total) ... ok
 test_urgent_upgrade_does_not_replace_request (test_optimizer.OptimizerTests.test_urgent_upgrade_does_not_replace_request) ... ok
 test_wait_boundary_and_oldest_deadline (test_optimizer.OptimizerTests.test_wait_boundary_and_oldest_deadline) ... ok
+test_published_attributes_are_isolated (test_sensor.BatchSensorTests.test_published_attributes_are_isolated) ... ok
+test_snapshot_does_not_change_with_manager (test_sensor.BatchSensorTests.test_snapshot_does_not_change_with_manager) ... ok
 
 ----------------------------------------------------------------------
-Ran 65 tests in 0.161s
+Ran 70 tests in 0.155s
 
 OK

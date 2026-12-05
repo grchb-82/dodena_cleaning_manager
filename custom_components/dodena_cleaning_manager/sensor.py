@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
@@ -50,4 +51,5 @@ class BatchSensor(ManagerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        return {'batches': self.manager.state['active']}
+        # Publish a snapshot, not mutable references into the persisted queue.
+        return {'batches': deepcopy(self.manager.state['active'])}

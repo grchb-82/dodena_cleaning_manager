@@ -1,46 +1,28 @@
-# Suggested commit messages – v0.1.2
+# Commit messages – v0.1.3
 
-These are proposed commit messages, not commits already pushed to GitHub. All files are included in the repository ZIP.
-
-## 1. Fix existing queue and configuration behavior
+## Recommended single commit
 
 ```text
-fix: preserve retry deadlines and guard against stale room mappings
+fix: isolate batch sensor state and add DODENA branding
 
-Keep the original waiting time when a failed batch overlaps a newer pending
-request without replacing the new request ID. Snapshot room configuration so
-in-place option changes cannot bypass the pre-dispatch consistency check.
-Reject fractional segment IDs rather than silently truncating them.
+- Publish detached snapshots of active batches to protect the persistent queue.
+- Add regression tests for nested attribute mutation and snapshot isolation.
+- Ship the approved robot vacuum icon and original DODENA wordmark locally.
+- Include standard and high-resolution PNG assets and dark-mode wordmarks.
+- Preserve dispatch logic, room mappings, entity IDs and storage format.
+- Add PNG validation tests and update release documentation.
 ```
 
-## 2. Add configurable batching
+## Optional separate commits (fix first)
 
 ```text
-feat: optimize per-robot cleaning batches at half-hour windows
-
-Add a pure batch planner with minimum rooms, maximum waiting time, optional
-area threshold, batch cap, room overrides, urgency and lookahead. Preserve
-persist-before-send, idle checks, and the one-command-per-robot window.
-Expose settings in the options flow and urgent requests in the domain action.
-```
-
-## 3. Cover regressions and document release
-
-```text
-test: cover batch policy, retries and pre-dispatch rollback
-
-Retain the original regression scenarios with legacy batching enabled in the
-fixture, update the failed-followup assertion to cover preserved queue age,
-and add policy and simulated coordinator tests.
+fix: prevent batch sensor attributes from mutating queue state
 ```
 
 ```text
-docs: prepare v0.1.2 release and upgrade instructions
-
-Document defaults, upgrade impact, deadline semantics, deferred mode-specific
-cleaning and remaining Home Assistant runtime validation.
+feat: add local integration icon and device header wordmark
 ```
 
-Suggested tag: `v0.1.2`
-
-Single-commit alternative: `feat: add resource-aware cleaning batch optimization`
+```text
+test: validate branding assets and document v0.1.3 release
+```
