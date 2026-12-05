@@ -15,6 +15,12 @@ request_cleaning:
       selector:
         boolean:
           {}
+    profile:
+      name: Einmaliges Reinigungsprofil
+      description: Optional. Nur explizit konfigurierte Parameter mit unterstützten Werten überschreiben.
+      example: '{"suction_level": "turbo", "cleaning_times": 2}'
+      selector:
+        object:
 cancel_request:
   name: Wartenden Auftrag stornieren
   description: Storniert nur den wartenden Auftrag, nicht die laufende Reinigung.
@@ -58,3 +64,21 @@ clean_now:
       selector:
         entity:
           domain: vacuum
+clean_room_now:
+  name: Raum jetzt reinigen
+  description: Stellt den Raum in die Warteliste und startet ausschließlich diesen Raum, sofern zulässig.
+  fields:
+    room:
+      name: Raum-ID
+      required: true
+      selector:
+        text:
+    profile:
+      name: Einmaliges Reinigungsprofil
+      description: Optional. Nur explizit konfigurierte Parameter mit unterstützten Werten überschreiben.
+      example: '{"suction_level": "turbo", "cleaning_times": 2}'
+      selector:
+        object:
+clean_all_now:
+  name: Alle Räume jetzt reinigen
+  description: Fordert alle aktiven zugeordneten Räume an und startet zulässige Sammelaufträge.

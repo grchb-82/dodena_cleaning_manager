@@ -46,10 +46,15 @@
           "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
           "suction_level": "Saugstärke",
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
-          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
+          "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
         },
         "data_description": {
-          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
+          "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
+          "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
         }
       },
       "room": {
@@ -68,10 +73,15 @@
           "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
           "suction_level": "Saugstärke",
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
-          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
+          "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
         },
         "data_description": {
-          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
+          "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
+          "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
         }
       },
       "batch_robot": {
@@ -82,7 +92,7 @@
       },
       "batch_policy": {
         "title": "Sammeloptimierung",
-        "description": "Versand nur XX:30 bei Freigabe. 0 bei Fläche, Obergrenze und Vorlauf deaktiviert die jeweilige Option.",
+        "description": "Automatischer Versand nur XX:30 bei Freigabe. 0 deaktiviert Flächenschwelle, Obergrenze oder Vorausschau. Optionales Startzeitfenster gilt auch manuell.",
         "data": {
           "enabled": "Sammeloptimierung aktiv",
           "allow_urgent": "Dringende Aufträge erlauben",
@@ -90,7 +100,15 @@
           "max_wait_hours": "Maximale Wartezeit (h)",
           "min_area": "Mindestfläche (m², 0 = aus)",
           "max_rooms": "Maximale Räume (0 = unbegrenzt)",
-          "lookahead_hours": "Vorausschau (h, 0 = aus)"
+          "lookahead_hours": "Vorausschau (h, 0 = aus)",
+          "window_enabled": "Reinigungszeitfenster aktivieren",
+          "window_start": "Beginn (HH:MM)",
+          "window_end": "Ende (HH:MM)"
+        },
+        "data_description": {
+          "window_enabled": "Gilt auch für manuelle Starts. Laufende Reinigung wird nicht abgebrochen.",
+          "window_start": "Lokale HA-Zeit; über Mitternacht möglich.",
+          "window_end": "Endzeit exklusiv; bei aktivem Fenster muss sie vom Beginn abweichen."
         }
       },
       "remove": {
@@ -135,10 +153,15 @@
           "cleaning_times": "Reinigungsdurchgänge (0 = Dreame)",
           "suction_level": "Saugstärke",
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
-          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)"
+          "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
+          "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
         },
         "data_description": {
-          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt."
+          "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
+          "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
+          "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
         }
       },
       "import_area": {
@@ -162,14 +185,16 @@
       "not_dreame": "Bitte einen Roboter der Dreame-Integration auswählen.",
       "active_mapping": "Roboterzuordnung nur bei geladener Integration und ohne aktiven Raumauftrag ändern.",
       "duplicate_segment": "Segment auf dieser Roboterkarte bereits zugeordnet (oder alte Zuordnung ohne Karte).",
-      "invalid_policy": "Ungültige Sammelregeln. Obergrenze muss 0 oder mindestens die Mindestanzahl sein.",
+      "invalid_policy": "Ungültige Sammelregeln oder Zeitfenster. Maximale Raumzahl 0 oder mindestens Mindestanzahl; Zeitformat HH:MM.",
       "invalid_number": "Nur ganze Zahlen innerhalb der angegebenen Grenzen sind zulässig.",
       "configuration_busy": "Konfiguration gesperrt, aktive Aufträge prüfen oder Integration neu laden.",
       "confirm_remove": "Entfernen bestätigen.",
       "remove_blocked": "Raum hat offene/laufende Aufträge oder Konfiguration ist gesperrt.",
       "invalid_area": "Bereich nicht vorhanden.",
       "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar.",
-      "invalid_profile": "Ungültiges Profil: Wassermenge oder Feuchtigkeit sowie Reinigungsroute oder individuelle Wischroute auswählen, nicht beides."
+      "invalid_profile": "Ungültiges Profil: Wassermenge oder Feuchtigkeit sowie Reinigungsroute oder individuelle Wischroute auswählen, nicht beides.",
+      "invalid_schedule": "Ungültiges separates Intervall; eine explizite Reinigungsart ist erforderlich.",
+      "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",
@@ -197,6 +222,12 @@
       },
       "capabilities": {
         "name": "Roboterfähigkeiten"
+      },
+      "last_vacuum": {
+        "name": "Letztes bestätigtes Saugen"
+      },
+      "last_mop": {
+        "name": "Letztes bestätigtes Wischen"
       }
     },
     "binary_sensor": {
@@ -212,7 +243,7 @@
     },
     "number": {
       "interval": {
-        "name": "Reinigungsintervall"
+        "name": "Allgemeines Reinigungsintervall"
       }
     },
     "button": {
@@ -227,6 +258,12 @@
       },
       "robot_clean_now": {
         "name": "Jetzt reinigen – {robot}"
+      },
+      "room_clean_now": {
+        "name": "Raum jetzt reinigen"
+      },
+      "clean_all_now": {
+        "name": "Alle Räume jetzt reinigen"
       }
     },
     "switch": {

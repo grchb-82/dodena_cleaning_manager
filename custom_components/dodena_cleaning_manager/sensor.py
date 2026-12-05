@@ -8,7 +8,7 @@ from .room_config import mappings
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung')]])
+    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
 
 
 class RoomTime(ManagerEntity, SensorEntity):
@@ -20,7 +20,7 @@ class RoomTime(ManagerEntity, SensorEntity):
 
     @property
     def native_value(self):
-        value = self.room[self.field]
+        value = self.room.get(self.field)
         return datetime.fromisoformat(value) if value else None
 
 
@@ -51,6 +51,9 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 'eligible_assignments': [item['vacuum'] for item in mappings(config)
                                          if self.manager.mapping_valid(item)],
             }
+            for field in ('tasks', 'regular', 'profile_override'):
+                if field in job:
+                    pending[key][field] = deepcopy(job[field])
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot']}
 
 

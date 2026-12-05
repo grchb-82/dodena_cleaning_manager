@@ -46,10 +46,15 @@
           "cleaning_times": "Cleaning passes (0 = inherit)",
           "suction_level": "Suction level",
           "water_volume": "Water volume (alternative to numeric wetness)",
-          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
+          "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
+          "mop_interval_hours": "Mop interval (h, 0 = off)"
         },
         "data_description": {
-          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
+          "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
+          "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
         }
       },
       "room": {
@@ -68,10 +73,15 @@
           "cleaning_times": "Cleaning passes (0 = inherit)",
           "suction_level": "Suction level",
           "water_volume": "Water volume (alternative to numeric wetness)",
-          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
+          "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
+          "mop_interval_hours": "Mop interval (h, 0 = off)"
         },
         "data_description": {
-          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
+          "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
+          "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
         }
       },
       "batch_robot": {
@@ -82,7 +92,7 @@
       },
       "batch_policy": {
         "title": "Batch optimization",
-        "description": "Dispatch only at XX:30 when released. 0 disables the area threshold, cap or lookahead.",
+        "description": "Automatic dispatch only at XX:30 when released. 0 disables the area threshold, cap or lookahead. Optional start window applies to manual dispatch too.",
         "data": {
           "enabled": "Enable batch optimization",
           "allow_urgent": "Allow urgent requests",
@@ -90,7 +100,15 @@
           "max_wait_hours": "Maximum wait (h)",
           "min_area": "Minimum area (m², 0 = off)",
           "max_rooms": "Maximum rooms (0 = unlimited)",
-          "lookahead_hours": "Lookahead (h, 0 = off)"
+          "lookahead_hours": "Lookahead (h, 0 = off)",
+          "window_enabled": "Enable cleaning start window",
+          "window_start": "Start (HH:MM)",
+          "window_end": "End (HH:MM)"
+        },
+        "data_description": {
+          "window_enabled": "Applies to manual starts as well. Does not stop an ongoing cleaning.",
+          "window_start": "Local HA time; overnight windows supported.",
+          "window_end": "End is exclusive; must differ from start when enabled."
         }
       },
       "remove": {
@@ -135,10 +153,15 @@
           "cleaning_times": "Cleaning passes (0 = inherit)",
           "suction_level": "Suction level",
           "water_volume": "Water volume (alternative to numeric wetness)",
-          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)"
+          "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
+          "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
+          "mop_interval_hours": "Mop interval (h, 0 = off)"
         },
         "data_description": {
-          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used."
+          "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
+          "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
+          "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
         }
       },
       "import_area": {
@@ -162,14 +185,16 @@
       "not_dreame": "Select a robot from the Dreame integration.",
       "active_mapping": "Change the mapping only while the integration is loaded and the room has no active batch.",
       "duplicate_segment": "Segment already assigned on this robot map (or legacy mapping without map).",
-      "invalid_policy": "Invalid policy. Maximum rooms must be 0 or at least the minimum room count.",
+      "invalid_policy": "Invalid batch rules or time window. Maximum rooms must be 0 or at least the minimum; use HH:MM.",
       "invalid_number": "Only whole numbers within the specified limits are allowed.",
       "configuration_busy": "Configuration locked; check active batches or reload the integration.",
       "confirm_remove": "Confirm removal.",
       "remove_blocked": "Room has unresolved work or configuration is locked.",
       "invalid_area": "Area not found.",
       "no_segments": "No unambiguous segments on the selected map.",
-      "invalid_profile": "Invalid profile: choose either water volume or wetness, and either cleaning route or custom mopping route."
+      "invalid_profile": "Invalid profile: choose either water volume or wetness, and either cleaning route or custom mopping route.",
+      "invalid_schedule": "Invalid separate interval; an explicit cleaning mode is required.",
+      "interval_conflict": "Interval changed while editing. Review the current value and retry."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
@@ -197,6 +222,12 @@
       },
       "capabilities": {
         "name": "Robot capabilities"
+      },
+      "last_vacuum": {
+        "name": "Last confirmed vacuuming"
+      },
+      "last_mop": {
+        "name": "Last confirmed mopping"
       }
     },
     "binary_sensor": {
@@ -212,7 +243,7 @@
     },
     "number": {
       "interval": {
-        "name": "Cleaning interval"
+        "name": "General cleaning interval"
       }
     },
     "button": {
@@ -227,6 +258,12 @@
       },
       "robot_clean_now": {
         "name": "Clean now – {robot}"
+      },
+      "room_clean_now": {
+        "name": "Clean room now"
+      },
+      "clean_all_now": {
+        "name": "Clean all rooms now"
       }
     },
     "switch": {

@@ -7,8 +7,9 @@ from homeassistant.helpers import selector, entity_registry as er, area_registry
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
-from .model import in_flight
+from .model import in_flight, separate_intervals
 from . import room_config, capabilities, profiles
+from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
 
@@ -18,11 +19,11 @@ def number_selector(minimum, maximum):
         min=minimum, max=maximum, step=1, mode=selector.NumberSelectorMode.BOX))
 
 
-def profile_schema(current=None):
+def profile_schema(current=None, moisture=None):
     values = profiles.profile(current or {})
     def field(key):
         return vol.Optional(key) if current is None else vol.Optional(key, default=values[key])
-    return {
+    schema = {
         field('cleaning_mode'):
             selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MODES), translation_key='room_cleaning_mode')),
         field('cleaning_route'):
@@ -36,6 +37,27 @@ def profile_schema(current=None):
         field('custom_mopping_route'):
             selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MOPPING), translation_key='room_custom_mopping_route')),
     }
+    # When capability is positively known, hide the redundant control only
+    # if it has no configured value. Unknown or previously set values stay visible.
+    hidden = {'numeric': 'water_volume', 'coarse': 'wetness_level'}.get(moisture)
+    if hidden and values[hidden] == profiles.DEFAULTS[hidden]:
+        schema = {key: value for key, value in schema.items()
+                  if getattr(key, 'schema', key) != hidden}
+    return schema
+
+
+def interval_schema(current=None):
+    return {vol.Optional(f'{task}_interval_hours', **({'default': value} if current is not None else {})):
+            number_selector(0, 720) for task, value in separate_intervals(current or {}).items()}
+
+
+def update_separate(config, values):
+    changes = {key: values[key] for key in ('vacuum_interval_hours', 'mop_interval_hours') if key in values}
+    normalized = separate_intervals({**config, **changes})
+    for task, value in normalized.items():
+        key = f'{task}_interval_hours'
+        if key in config or key in changes and value:
+            config[key] = value
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -90,7 +112,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         errors = {}
         if user_input is not None:
             try:
-                policies[self.robot] = user_input
+                policies[self.robot] = {**current, **user_input}
                 policies[self.robot] = policy_for(policies, self.robot)
             except ValueError:
                 errors['base'] = 'invalid_policy'
@@ -99,12 +121,40 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                     return await self.save_options(self.rooms, batch_policies=policies)
                 except HomeAssistantError:
                     errors['base'] = 'configuration_busy'
-        schema = {vol.Required('enabled'): bool, vol.Required('allow_urgent'): bool}
+        schema = {vol.Required('enabled'): bool, vol.Required('allow_urgent'): bool,
+                  vol.Optional('window_enabled', default=current['window_enabled']): bool,
+                  vol.Optional('window_start', default=current['window_start']): str,
+                  vol.Optional('window_end', default=current['window_end']): str}
         for field, bounds in POLICY_LIMITS.items():
             schema[vol.Required(field)] = number_selector(*bounds)
         return self.async_show_form(step_id='batch_policy',
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), current if user_input is None else user_input),
             errors=errors)
+
+    def moisture_control(self, room):
+        if not room.get('vacuum') or type(room.get('map_id')) is not int or room.get('alternatives'):
+            return None
+        state = self.hass.states.get(room['vacuum'])
+        if (not state or state.state in ('unknown', 'unavailable') or
+                state.attributes.get('selected_map_id') != room['map_id']):
+            return None
+        adapter = RoomProfiles(self.hass)
+        try:
+            adapter.entity(room['vacuum'], room['segment'], 'wetness_level')
+        except MissingRoomEntity:
+            for field in ('water_volume', 'mop_pad_humidity'):
+                try:
+                    adapter.entity(room['vacuum'], room['segment'], field)
+                except MissingRoomEntity:
+                    continue
+                except (ProfileError, ImportError, AttributeError):
+                    return None
+                else:
+                    return 'coarse'
+            return None
+        except (ProfileError, ImportError, AttributeError):
+            return None
+        return 'numeric'
 
     def current_interval(self, key):
         """Read the same persistent value used by the room Number entity."""
@@ -369,6 +419,11 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                             profiles.update(rooms[key], user_input)
                         except ValueError:
                             errors['base'] = 'invalid_profile'
+                        else:
+                            try:
+                                update_separate(rooms[key], user_input)
+                            except ValueError:
+                                errors['base'] = 'invalid_schedule'
                     if (any(item['vacuum'] == robot for item in rooms[key].get('alternatives', []))
                             or room_config.conflicts(rooms)):
                         errors['base'] = 'duplicate_segment'
@@ -395,8 +450,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             schema[vol.Optional('name')] = str
             schema[vol.Optional('interval_hours')] = number_selector(0, 720)
             schema.update(profile_schema())
+            schema.update(interval_schema())
             if user_input is not None:
-                suggested.update({k: user_input[k] for k in profiles.DEFAULTS if k in user_input})
+                suggested.update({k: user_input[k] for k in (*profiles.DEFAULTS, 'vacuum_interval_hours', 'mop_interval_hours') if k in user_input})
             if user_input is not None and 'interval_hours' in user_input:
                 suggested['interval_hours'] = user_input['interval_hours']
             if self.rooms:
@@ -416,6 +472,11 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             return await self.async_step_init()
         old = rooms.get(key, {})
         errors = {}
+        live_interval = self.current_interval(key)
+        snapshot = getattr(self, '_interval_snapshot', (key, live_interval))
+        if snapshot[0] != key or user_input is None:
+            snapshot = (key, live_interval)
+        self._interval_snapshot = snapshot
         areas = ar.async_get(self.hass)
         if user_input is not None:
             name = user_input['name'].strip()
@@ -424,14 +485,26 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 segment = integer(user_input['segment'], 0, 255)
                 area = integer(user_input['area'], 0, 10000)
                 max_wait = integer(user_input['max_wait_hours'], 0, 720)
-                interval = integer(user_input.get('interval_hours', self.current_interval(key)), 0, 720)
+                interval = integer(user_input.get('interval_hours', live_interval), 0, 720)
             except ValueError:
                 errors['base'] = 'invalid_number'
                 segment = 0
+            else:
+                if interval == snapshot[1]:
+                    interval = live_interval  # unchanged form field: retain newer live value
+                elif live_interval != snapshot[1] and interval != live_interval:
+                    errors['interval_hours'] = 'interval_conflict'
+                    self._interval_snapshot = (key, live_interval)
             try:
-                profiles.profile({**old, **{k: user_input[k] for k in profiles.DEFAULTS if k in user_input}})
+                candidate = {**old, **{k: user_input[k] for k in profiles.DEFAULTS if k in user_input}}
+                profiles.profile(candidate)
             except ValueError:
                 errors['base'] = 'invalid_profile'
+            else:
+                try:
+                    update_separate(candidate, user_input)
+                except ValueError:
+                    errors['base'] = 'invalid_schedule'
             new_key = key or slugify(name)
             registry = er.async_get(self.hass)
             entity = registry.async_get(robot) if robot else None
@@ -450,8 +523,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             else:
                 new = {**old, 'name': name, 'vacuum': robot, 'segment': segment,
                        'area': area, 'max_wait_hours': max_wait}
-                room_config.stage_interval(new, interval, self.current_interval(key))
+                room_config.stage_interval(new, interval, live_interval)
                 profiles.update(new, user_input)
+                update_separate(new, user_input)
                 area_id = user_input.get('area_id') or ''
                 if area_id and not areas.async_get_area(area_id):
                     errors['area_id'] = 'invalid_area'
@@ -486,9 +560,12 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Required('interval_hours', default=self.current_interval(key)): number_selector(0, 720),
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
             vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720),
-            **profile_schema(old)})
+            **profile_schema(old, self.moisture_control(old)), **interval_schema(old)})
         suggested = {'area': 0, 'max_wait_hours': 0, **old, **profiles.profile(old), 'interval_hours': self.current_interval(key)}
+        suggested.update({f'{task}_interval_hours': value for task, value in separate_intervals(old).items()})
         suggested.update(user_input or {})
+        if 'interval_hours' in errors:
+            suggested['interval_hours'] = live_interval
         if not suggested.get('area_id'):
             suggested.pop('area_id', None)
         if not suggested.get('vacuum'):

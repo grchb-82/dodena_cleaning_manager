@@ -1,36 +1,20 @@
-# v0.1.8 – Extended Room Profiles and Manual Batch Dispatch
+# Commit message – v0.1.9
 
-## Suggested single commit for a complete repository upload
+## Title
 
-```text
-feat: extend room profiles and add manual batch dispatch
+v0.1.9 – Scoped Immediate Cleaning and Independent Schedules
 
-Fix final profile target verification and moisture/route preparation order.
-Add per-room cleaning passes, suction level, water volume and custom mopping route.
-Add central and robot-specific Clean now buttons and an admin-registered action.
-Use shared durable reservation and dispatch guards for immediate queued batches.
-Validate conflicting settings and clean up obsolete robot buttons.
-Add regression coverage and release documentation.
-```
+## Extended description
 
-## Optional logical commits
+- Fix room caps when batch optimization is disabled.
+- Prevent stale configuration dialogs from overwriting live cleaning intervals.
+- Compare cancellation and completion timestamps chronologically.
+- Add single-room and all-room immediate cleaning buttons and actions.
+- Add persistent job-only profile overrides to queued and immediate requests.
+- Add independent vacuuming and mopping intervals and confirmed timestamps.
+- Combine simultaneous vacuum and mop requirements in a compatible room mode.
+- Add per-robot local cleaning start windows, including overnight windows.
+- Select moisture controls based on positively identified room capabilities.
+- Add targeted tests for concurrent dispatch, profile overrides, schedules, storage and configuration safety.
 
-```text
-fix: verify prepared room entity bindings and apply moisture before routes
-```
-
-```text
-feat: add extended Dreame room cleaning parameters
-```
-
-```text
-feat: dispatch queued batches on demand via buttons and service
-```
-
-```text
-test: cover manual dispatch, profile constraints and registry cleanup
-```
-
-```text
-docs: publish v0.1.8 release notes and quality report
-```
+Experimental release. All 245 local tests passed; live HA and physical robot validation remain pending.

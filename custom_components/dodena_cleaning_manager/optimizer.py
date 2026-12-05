@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import model
+from . import model, windows
 
 
 DEFAULT_POLICY = {
@@ -14,6 +14,7 @@ DEFAULT_POLICY = {
     'max_rooms': 0,
     'allow_urgent': True,
     'lookahead_hours': 0,
+    **windows.DEFAULTS,
 }
 POLICY_LIMITS = {
     'min_rooms': (1, 255),
@@ -46,6 +47,7 @@ def policy_for(policies, robot):
         policy[key] = integer(policy[key], *limits)
     if policy['max_rooms'] and policy['max_rooms'] < policy['min_rooms']:
         raise ValueError('Maximum room count cannot be below minimum room count')
+    windows.validate(policy)
     return policy
 
 
@@ -70,7 +72,7 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
         limit = policy['max_rooms'] or len(keys)
         return BatchPlan(tuple(keys[:limit]), reason='manual')
     if not policy['enabled']:
-        return BatchPlan(tuple(keys), reason='disabled')
+        return BatchPlan(tuple(keys[:policy['max_rooms'] or len(keys)]), reason='disabled')
     current = datetime.fromisoformat(now)
 
     def priority(key):
@@ -113,7 +115,7 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
             # A cancellation must not be bypassed by speculative cleaning.
             if room['last_cancel'] and datetime.fromisoformat(room['last_cancel']) >= datetime.fromisoformat(room['last_success']):
                 continue
-            if model.due(state, key, future):
+            if not any(model.separate_intervals(config).values()) and model.due(state, key, future):
                 early.append(key)
         early.sort(key=lambda key: (
             datetime.fromisoformat(state['rooms'][key]['last_success'])

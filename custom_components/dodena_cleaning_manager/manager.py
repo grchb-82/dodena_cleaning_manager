@@ -1,5 +1,6 @@
 """Persistent coordinator and conservative dispatch."""
 import asyncio
+from zoneinfo import ZoneInfoNotFoundError
 from copy import deepcopy
 from datetime import datetime, timezone
 import logging
@@ -9,7 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config, capabilities, completion, profiles
+from . import model, optimizer, room_config, capabilities, completion, profiles, windows
 from .const import DOMAIN
 from .adapters.dreame import DreameAdapter
 from .adapters.room_profiles import RoomProfiles
@@ -47,8 +48,11 @@ class Manager:
         model.ensure_rooms(next_state, self.rooms)
         try:
             room_config.apply_interval_updates(next_state, self.rooms)
+            for room in self.rooms.values():
+                model.separate_intervals(room)
+                profiles.profile(room)
         except ValueError as exc:
-            raise HomeAssistantError("Invalid configured cleaning interval") from exc
+            raise HomeAssistantError("Invalid configured cleaning settings") from exc
         for batch in next_state['active'].values():
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
@@ -94,7 +98,7 @@ class Manager:
             await self.commit(state)
             return result
 
-    async def request(self, key, urgent=False):
+    async def request(self, key, urgent=False, override=None):
         if key not in self.rooms:
             raise HomeAssistantError(f'Unknown room: {key}')
         if type(urgent) is not bool:
@@ -102,6 +106,12 @@ class Manager:
         def enqueue(state):
             if not model.room_enabled(state, key):
                 raise HomeAssistantError('Room is paused')
+            if override is not None:
+                return self.enqueue_override(state, key, override, urgent)
+            if model.special(model.active_job(state, key)):
+                raise HomeAssistantError('Resolve the specialized active request first')
+            if 'profile_override' in (state['rooms'][key]['pending'] or {}):
+                raise HomeAssistantError('A one-time profile request is already queued')
             return model.request(state, key, utcnow(), urgent)
         await self.mutate(enqueue)
 
@@ -127,12 +137,24 @@ class Manager:
             try:
                 for room in rooms.values():
                     profiles.profile(room)
+                    model.separate_intervals(room)
             except ValueError as exc:
                 raise HomeAssistantError('Invalid cleaning profile') from exc
+            for key, config in rooms.items():
+                update = config.get('interval_update')
+                if (isinstance(update, dict) and 'previous_hours' in update
+                        and update != self.rooms.get(key, {}).get('interval_update')):
+                    actual = self.state['rooms'].get(key, {}).get('interval', 0)
+                    if actual != update['previous_hours'] and actual != update['hours']:
+                        raise HomeAssistantError('Cleaning interval changed while editing; reopen the dialog')
             for key, old in self.rooms.items():
                 if key not in rooms:
                     if not room_config.can_remove(self.state, key):
                         raise HomeAssistantError('Room has unresolved work')
+                elif (model.special(self.state['rooms'][key]['pending']) and
+                      (profiles.profile(old) != profiles.profile(rooms[key]) or
+                       model.separate_intervals(old) != model.separate_intervals(rooms[key]))):
+                    raise HomeAssistantError('Cancel or complete the specialized queued request before changing its profile or schedule')
                 elif ((room_config.mappings(old) != room_config.mappings(rooms[key])
                        or profiles.profile(old) != profiles.profile(rooms[key]))
                       and model.in_flight(self.state, key)):
@@ -281,26 +303,99 @@ class Manager:
                 raise HomeAssistantError('Unknown assigned robot')
             await self.dispatch(only_robot=robot)
 
+    def enqueue_override(self, state, key, changes, urgent=False):
+        """Queue a validated one-time profile, without replacing incompatible work."""
+        if model.in_flight(state, key) or not room_config.mappings(self.rooms[key]):
+            raise HomeAssistantError('One-time profile requires an assigned room without an active batch')
+        try:
+            values = profiles.override(self.rooms[key], changes)
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        pending = state['rooms'][key]['pending']
+        if pending and (pending.get('tasks') or
+                        ('profile_override' in pending and pending['profile_override'] != values)):
+            raise HomeAssistantError('Cancel the incompatible queued request first')
+        model.request(state, key, utcnow(), urgent)
+        state['rooms'][key]['pending']['profile_override'] = values
+
+    def check_manual(self):
+        if (self.closing or self.configuration_pending or not self.configuration_is_current()
+                or self.hass.state is CoreState.stopping):
+            raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+
+    async def clean_room_now(self, key, override=None):
+        """Queue one room durably and dispatch only that room if possible."""
+        async with self.lock:
+            self.check_manual()
+            if key not in self.rooms or not model.room_enabled(self.state, key):
+                raise HomeAssistantError('Unknown or paused room')
+            if not room_config.mappings(self.rooms[key]):
+                raise HomeAssistantError('Room has no robot assignment')
+            if model.in_flight(self.state, key):
+                if override is not None:
+                    raise HomeAssistantError('Room already has an active batch')
+                return  # Repeated button presses must not queue a duplicate.
+            state = deepcopy(self.state)
+            pending = state['rooms'][key]['pending']
+            if override is not None:
+                self.enqueue_override(state, key, override)
+            elif not pending or 'profile_override' not in pending:
+                model.request(state, key, utcnow())
+            if state != self.state:
+                await self.commit(state)
+            await self.dispatch(only_rooms={key})
+
+    async def clean_all_now(self):
+        """Queue all enabled assigned rooms, excluding rooms already active."""
+        async with self.lock:
+            self.check_manual()
+            state = deepcopy(self.state)
+            for key, room in self.rooms.items():
+                if (not model.room_enabled(state, key) or model.in_flight(state, key)
+                        or not room_config.mappings(room)):
+                    continue
+                if 'profile_override' not in (state['rooms'][key]['pending'] or {}):
+                    model.request(state, key, utcnow())
+            if state != self.state:
+                await self.commit(state)
+            await self.dispatch()
+
+    def start_allowed(self, robot):
+        """Apply the local start window to every dispatch, including manual."""
+        try:
+            policy = optimizer.policy_for(self.policies, robot)
+            if not policy['window_enabled']:
+                return True
+            return windows.allows(policy, dt_util.utcnow(), self.hass.config.time_zone)
+        except (ValueError, ZoneInfoNotFoundError, AttributeError, TypeError):
+            _LOGGER.error('Invalid cleaning window for %s; skipping', robot)
+            return False
+
     def assigned_robots(self):
         return sorted({mapping['vacuum'] for room in self.rooms.values()
                        for mapping in room_config.mappings(room)})
 
-    async def dispatch(self, *, slot=None, only_robot=None):
+    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None):
         """Shared dispatch path; caller must hold the coordinator lock."""
         # Freeze one deterministic assignment per room for this window.
         for robot, segment in sorted(room_config.conflicts(self.rooms)):
             _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
         effective = room_config.effective_rooms(
-            self.rooms, self.state, self.adapter.ready, self.mapping_valid)
+            self.rooms, self.state, self.adapter.ready,
+            lambda mapping: self.start_allowed(mapping['vacuum']) and self.mapping_valid(mapping))
         for robot, keys in model.groups(self.state, effective).items():
             if only_robot is not None and robot != only_robot:
+                continue
+            if only_rooms is not None:
+                keys = [key for key in keys if key in only_rooms]
+            if not keys:
                 continue
             if (self.closing or self.configuration_pending
                     or self.hass.state is CoreState.stopping
                     or (slot is not None and not self.window_is_open(slot))
                     or not self.configuration_is_current()):
                 break
-            if not self.adapter.ready(robot):
+            if not self.start_allowed(robot) or not self.adapter.ready(robot):
                 continue
             mapped_segments = [room['segment'] for room in effective.values()
                                if room['vacuum'] == robot]
@@ -322,6 +417,15 @@ class Manager:
                 model.request(state, key, requested_at)
             batch = model.reserve(state, effective, robot,
                                   plan.pending + plan.early, requested_at)
+            try:
+                selected_rooms = [profiles.for_job(effective[key], job)
+                                  for key, job in batch['jobs'].items()]
+                for job, room in zip(batch['jobs'].values(), selected_rooms):
+                    if room.get('cleaning_mode') in model.MODE_TASKS:
+                        job['executed_mode'] = room['cleaning_mode']
+            except (ValueError, KeyError):
+                _LOGGER.exception('Invalid queued cleaning profile for %s; skipping', robot)
+                continue
             batch['release_reason'] = plan.reason
             batch['early_rooms'] = list(plan.early)
             map_ids = {effective[key].get('map_id') for key in batch['jobs']}
@@ -337,6 +441,7 @@ class Manager:
                     or (slot is not None and not self.window_is_open(slot))
                     or not self.configuration_is_current()
                     or self.hass.state is CoreState.stopping
+                    or not self.start_allowed(robot)
                     or not self.adapter.ready(robot)
                     or any(not self.mapping_valid(effective[key]) for key in batch['jobs'])
                     or (batch.get('evidence') and completion.baseline(
@@ -345,7 +450,6 @@ class Manager:
             prepared = guard()
             if prepared:
                 try:
-                    selected_rooms = [effective[key] for key in batch['jobs']]
                     if any(profiles.explicit(room) for room in selected_rooms):
                         # Numeric map identity is required for changing shared room entities.
                         if any(type(room.get('map_id')) is not int for room in selected_rooms):

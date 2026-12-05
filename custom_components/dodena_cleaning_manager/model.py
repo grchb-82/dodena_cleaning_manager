@@ -1,5 +1,6 @@
 """Pure queue logic; no Home Assistant dependencies."""
 from datetime import datetime
+from copy import deepcopy
 from uuid import uuid4
 
 
@@ -22,14 +23,52 @@ def waiting_since(job):
     return job.get('queued_at', job['at'])
 
 
-def request(state, key, now, urgent=False):
+TASKS = ('vacuum', 'mop')
+MODE_TASKS = {
+    'sweeping': ('vacuum',), 'mopping': ('mop',),
+    'sweeping_and_mopping': TASKS, 'mopping_after_sweeping': TASKS,
+}
+
+
+def separate_intervals(config):
+    result = {}
+    for task in TASKS:
+        value = config.get(f'{task}_interval_hours', 0)
+        if type(value) not in (int, float) or not 0 <= value <= 720 or int(value) != value:
+            raise ValueError('Invalid separate cleaning interval')
+        result[task] = int(value)
+    if any(result.values()) and config.get('cleaning_mode', 'inherit') not in MODE_TASKS:
+        raise ValueError('Separate intervals require an explicit default cleaning mode')
+    return result
+
+
+def special(job):
+    return bool(job and (job.get('tasks') or 'profile_override' in job))
+
+
+def active_job(state, key):
+    return next((batch['jobs'][key] for batch in state['active'].values()
+                 if key in batch['jobs']), None)
+
+
+def request(state, key, now, urgent=False, *, tasks=()):
     room = state['rooms'][key]
     if room['pending'] is not None:
-        if urgent and not room['pending'].get('urgent', False):
-            room['pending']['urgent'] = True
-            return True
-        return False
+        pending = room['pending']
+        before = deepcopy(pending)
+        if 'profile_override' not in pending:
+            if tasks:
+                if 'tasks' not in pending:
+                    pending['regular'] = True
+                pending['tasks'] = [task for task in TASKS if task in set(tasks) | set(pending.get('tasks', []))]
+            elif 'tasks' in pending:
+                pending['regular'] = True
+        if urgent:
+            pending['urgent'] = True
+        return pending != before
     room['pending'] = {'id': uuid4().hex, 'at': now}
+    if tasks:
+        room['pending']['tasks'] = [task for task in TASKS if task in tasks]
     if urgent:
         room['pending']['urgent'] = True
     room['last_request'] = now
@@ -50,18 +89,43 @@ def room_enabled(state, key):
     return state['rooms'][key].get('enabled', True)
 
 
-def due(state, key, now):
-    room = state['rooms'][key]
-    if not room_enabled(state, key) or not room['interval']:
+def interval_due(hours, success, cancelled, now):
+    if not hours:
         return False
-    # Cancellation postpones automatic requests without faking a cleaning.
-    anchor = max(filter(None, [room['last_success'], room['last_cancel']]), default=None)
-    return anchor is None or (datetime.fromisoformat(now) - datetime.fromisoformat(anchor)).total_seconds() >= room['interval'] * 3600
+    # Compare instants, not ISO strings (different UTC offsets can reverse order).
+    anchor = max((datetime.fromisoformat(value) for value in (success, cancelled) if value), default=None)
+    return anchor is None or (datetime.fromisoformat(now) - anchor).total_seconds() >= hours * 3600
+
+
+def due_tasks(state, key, now, config):
+    if not room_enabled(state, key):
+        return ()
+    room = state['rooms'][key]
+    return tuple(task for task, hours in separate_intervals(config).items()
+                 if interval_due(hours, room.get(f'last_{task}'), room['last_cancel'], now))
+
+
+def due(state, key, now, config=None):
+    room = state['rooms'][key]
+    if not room_enabled(state, key):
+        return False
+    if config is not None and any(separate_intervals(config).values()):
+        return bool(due_tasks(state, key, now, config))
+    return interval_due(room['interval'], room['last_success'], room['last_cancel'], now)
 
 
 def collect_due(state, rooms, now):
-    for key in rooms:
-        if not in_flight(state, key) and due(state, key, now):
+    for key, config in rooms.items():
+        if in_flight(state, key):
+            continue
+        pending = state['rooms'][key]['pending']
+        if pending and 'profile_override' in pending:
+            continue  # Do not silently change a deliberately overridden job.
+        if any(separate_intervals(config).values()):
+            tasks = due_tasks(state, key, now, config)
+            if tasks:
+                request(state, key, now, tasks=tasks)
+        elif due(state, key, now):
             request(state, key, now)
 
 
@@ -95,12 +159,17 @@ def resolve(state, robot, batch_id, successful, now):
     if not set(successful) <= set(batch['jobs']):
         raise ValueError('Successful rooms must belong to this batch')
     for key, job in batch['jobs'].items():
+        if key not in successful and special(job) and state['rooms'][key]['pending'] is not None:
+            raise ValueError('Conflicting pending request for a specialized active job')
+    for key, job in batch['jobs'].items():
         room = state['rooms'][key]
         if key in successful:
             room['last_success'] = now
+            for task in MODE_TASKS.get(job.get('executed_mode'), ()):
+                room[f'last_{task}'] = now
         elif room['pending'] is None:
             # Keep all queue metadata, but never leak the reserved segment.
-            room['pending'] = {k: v for k, v in job.items() if k != 'segment'}
+            room['pending'] = {k: v for k, v in job.items() if k not in ('segment', 'executed_mode')}
         else:
             # Keep the newer request ID and timestamp, but not at the expense
             # of the older failed request's deadline or urgency.

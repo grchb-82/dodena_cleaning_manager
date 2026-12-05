@@ -242,6 +242,7 @@ class ManualButtonTests(unittest.IsolatedAsyncioTestCase):
         class ManagerEntity:
             def __init__(self, m, key, kind, name):
                 self.manager = m
+                self.key = key
                 self._attr_unique_id = f'{m.entry.entry_id}_{key or "manager"}_{kind}'
         class ButtonEntity:
             pass
@@ -262,14 +263,20 @@ class ManualButtonTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules,mocks):
             mod = importlib.import_module(package+'.button')
             manager = SimpleNamespace(entry=SimpleNamespace(entry_id='test'), rooms={'a':{}},
-                assigned_robots=lambda:['vacuum.one'], clean_now=AsyncMock(), hass=SimpleNamespace(states=Mock()))
+                assigned_robots=lambda:['vacuum.one'], clean_now=AsyncMock(), clean_room_now=AsyncMock(),
+                clean_all_now=AsyncMock(), hass=SimpleNamespace(states=Mock()))
             add = Mock()
             await mod.async_setup_entry(manager.hass, SimpleNamespace(runtime_data=manager,entry_id='test'), add)
             buttons = add.call_args.args[0]
-            self.assertEqual(len(buttons),4)
-            self.assertEqual(len({b._attr_unique_id for b in buttons}),4)
-            await buttons[-2].async_press()
-            await buttons[-1].async_press()
+            self.assertEqual(len(buttons),6)
+            self.assertEqual(len({b._attr_unique_id for b in buttons}),6)
+            by_id = {b._attr_unique_id:b for b in buttons}
+            await by_id['test_manager_clean_now'].async_press()
+            await by_id['test_manager_clean_now_vacuum.one'].async_press()
+            await by_id['test_a_room_clean_now'].async_press()
+            await by_id['test_manager_clean_all_now'].async_press()
+            manager.clean_room_now.assert_awaited_once_with('a')
+            manager.clean_all_now.assert_awaited_once_with()
             self.assertEqual([call.args for call in manager.clean_now.await_args_list],[(None,),('vacuum.one',)])
             registry.async_remove.assert_called_once_with('button.old')
 
@@ -296,7 +303,7 @@ class ManualServiceTests(unittest.IsolatedAsyncioTestCase):
                  'homeassistant.helpers.service':fixtures.module('service',async_register_admin_service=register)}
         with patch.dict(sys.modules,mocks):
             mod = importlib.import_module(package+'.services')
-        manager = SimpleNamespace(closing=False,clean_now=AsyncMock())
+        manager = SimpleNamespace(closing=False,clean_now=AsyncMock(), clean_room_now=AsyncMock(), clean_all_now=AsyncMock(), request=AsyncMock())
         entry = SimpleNamespace(state=states.LOADED,runtime_data=manager)
         hass = SimpleNamespace(config_entries=SimpleNamespace(async_entries=Mock(return_value=[entry])))
         mod.async_setup_services(hass)
@@ -304,6 +311,13 @@ class ManualServiceTests(unittest.IsolatedAsyncioTestCase):
         await registered['clean_now'](SimpleNamespace(data={}))
         await registered['clean_now'](SimpleNamespace(data={'robot':'vacuum.one'}))
         self.assertEqual([x.args for x in manager.clean_now.await_args_list],[(None,),('vacuum.one',)])
+        await registered['clean_room_now'](SimpleNamespace(data={'room':'a','profile':{'suction_level':'turbo'}}))
+        await registered['clean_room_now'](SimpleNamespace(data={'room':'b'}))
+        await registered['clean_all_now'](SimpleNamespace(data={}))
+        self.assertEqual([x.args for x in manager.clean_room_now.await_args_list], [('a', {'suction_level':'turbo'}), ('b', None)])
+        manager.clean_all_now.assert_awaited_once_with()
+        await registered['request_cleaning'](SimpleNamespace(data={'room':'a','urgent':True,'profile':{'suction_level':'turbo'}}))
+        manager.request.assert_awaited_once_with('a',True,{'suction_level':'turbo'})
         manager.closing=True
         with self.assertRaises(fixtures.HomeAssistantError):
             await registered['clean_now'](SimpleNamespace(data={}))

@@ -4,7 +4,8 @@ from .const import DOMAIN
 
 # Exact unique IDs, not prefix matching (room 'a' must not match 'a_b').
 ROOM_KINDS = ('last_request', 'last_success', 'last_cancel', 'pending', 'active',
-              'due', 'interval', 'request', 'cancel', 'room_enabled')
+              'due', 'interval', 'request', 'cancel', 'room_enabled', 'room_clean_now',
+              'last_vacuum', 'last_mop')
 
 
 def reconcile_removed_rooms(hass, entry, manager):

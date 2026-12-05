@@ -105,7 +105,7 @@ def stage_interval(config, hours, current):
     """
     hours = integer(hours, 0, 720)
     if hours != current:
-        config['interval_update'] = {'id': uuid4().hex, 'hours': hours}
+        config['interval_update'] = {'id': uuid4().hex, 'hours': hours, 'previous_hours': current}
 
 
 def apply_interval_updates(state, rooms):

@@ -5,8 +5,9 @@ from .const import DOMAIN
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    entities = [RoomButton(m, key, kind, label) for key in m.rooms for kind, label in [('request', 'Reinigung anfordern'), ('cancel', 'Wartenden Auftrag stornieren')]]
+    entities = [RoomButton(m, key, kind, label) for key in m.rooms for kind, label in [('request', 'Reinigung anfordern'), ('cancel', 'Wartenden Auftrag stornieren'), ('room_clean_now', 'Raum jetzt reinigen')]]
     entities.append(CleanNowButton(m))
+    entities.append(CleanAllButton(m))
     entities.extend(CleanNowButton(m, robot) for robot in m.assigned_robots())
     reconcile_robot_buttons(hass, entry, m.assigned_robots())
     async_add_entities(entities)
@@ -16,13 +17,26 @@ class RoomButton(ManagerEntity, ButtonEntity):
     def __init__(self, m, key, kind, name):
         super().__init__(m, key, kind, name)
         self.kind = kind
-        self._attr_icon = 'mdi:clipboard-plus-outline' if kind == 'request' else 'mdi:clipboard-remove-outline'
+        self._attr_icon = {'request': 'mdi:clipboard-plus-outline', 'cancel': 'mdi:clipboard-remove-outline',
+                           'room_clean_now': 'mdi:play-circle-outline'}[kind]
 
     async def async_press(self):
         if self.kind == 'request':
             await self.manager.request(self.key)
+        elif self.kind == 'room_clean_now':
+            await self.manager.clean_room_now(self.key)
         else:
             await self.manager.cancel(self.key)
+
+
+class CleanAllButton(ManagerEntity, ButtonEntity):
+    _attr_icon = 'mdi:home-floor-0'
+
+    def __init__(self, manager):
+        super().__init__(manager, None, 'clean_all_now', 'Alle Räume jetzt reinigen')
+
+    async def async_press(self):
+        await self.manager.clean_all_now()
 
 
 class CleanNowButton(ManagerEntity, ButtonEntity):

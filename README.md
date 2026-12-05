@@ -1,6 +1,6 @@
 # DODENA Cleaning Manager
 
-Version **0.1.8 – Erweiterte Raumprofile und Jetzt reinigen (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.9 – Gezielte Sofortreinigung und getrennte Reinigungsintervalle (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Branding
 
@@ -12,9 +12,9 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update auf 0.1.8
+### Update auf 0.1.9
 
-Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Neue Profile im Raumdialog konfigurieren und die manuelle Sammelauslösung zunächst mit wenigen geeigneten Räumen testen.
+Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Neue separate Intervalle und Startzeitfenster konfigurieren. Die einzelnen Sofortreinigungsfunktionen zunächst mit einem geeigneten Raum und aktivierter individueller Dreame-Reinigung testen.
 
 ### Update von 0.1.5
 
@@ -35,12 +35,12 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 ## Verhalten
 
 - Jede lokale halbe Stunde (XX:30): fällige Räume sammeln und bei Freigabe durch die Sammeloptimierung maximal einen Segmentbefehl pro zugeordnetem, verfügbarem Dreame-Roboter versenden. Bei belegtem Roboter bis zur nächsten Stunde warten. Kein automatischer Nachholstart außerhalb der Minute XX:30. Vor jedem Befehl wird das Zeitfenster und der Roboterstatus erneut geprüft; bei Ablauf des Fensters bleiben weitere Aufträge offen. Bei der Zeitumstellung werden die beiden 02:30-Zeitpunkte mit unterschiedlichem UTC-Offset als getrennte Stunden behandelt.
-- Manuelle Anforderungen sammeln sich sofort; kein direkter Start. Mehrfache wartende Anforderungen pro Raum werden zusammengefasst. Neue Anforderungen während eines aktiven Auftrags bleiben als separate Folgeanforderungen gespeichert.
+- Manuelle Anforderungen sammeln sich sofort; kein direkter Start. Mehrfache wartende Anforderungen pro Raum werden zusammengefasst. Neue normale Anforderungen während eines normalen aktiven Auftrags bleiben als Folgeanforderungen gespeichert. Bei aktiven Spezialaufträgen (separate Intervalle oder einmaliges Profil) werden neue Raumanforderungen abgelehnt, bis der Auftrag aufgelöst ist; so gehen unterschiedliche Auftragsinhalte nicht verloren.
 - Intervallprüfung läuft auch bei ausgeschaltetem Sammelversand weiter. Ohne bisherige Reinigung wird ein Raum mit positivem Intervall beim nächsten Termin fällig. Stornierung verschiebt die automatische Fälligkeit um das Intervall, ohne eine Reinigung vorzutäuschen.
 - Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
 - Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. **Version 0.1.5 wertet bei ausreichend korrelierbaren Daten eine Reinigung automatisch aus.** Bei fehlendem Startnachweis, fehlenden Segmentdaten, uneindeutiger Historie oder einem Neustart während der Reinigung bleibt die manuelle oder extern verifizierte Abschlussmeldung erforderlich. Ohne Bestätigung wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
 - Explizit konfigurierte Raumprofile werden vor dem Start über Dreame-Raumentitäten angewendet. Keine Raumbelegungslogik, keine automatische Kartenumschaltung und keine Änderungen globaler Dreame-Einstellungen. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
-- Raumgeräte enthalten drei Zeitstempel, drei Binärsensoren, einen Intervallregler, zwei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
+- Raumgeräte enthalten fünf Zeitstempel (Anforderung, Reinigung, Stornierung, Saugen, Wischen), drei Binärsensoren, einen allgemeinen Intervallregler, drei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
 - Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Räume ohne wartende oder laufende Aufträge können gelöscht werden. Mit dem Raumschalter lässt sich ein Raum pausieren, ohne seine Zuordnung oder Warteschlange zu verlieren.
 
 ## Flexible Raumverwaltung
@@ -105,7 +105,7 @@ Referenzen: https://dv.tasshack.com/guide/entities/room-entities ; https://githu
 - Zweimal pro Minute (:15 und :45) werden ausschließlich lokale HA-Zustände gelesen. Für eine automatische Bestätigung muss während `cleaning` exakt die angeforderte Segmentmenge beobachtet worden sein. Zudem müssen Zähler (+1), neue zeitlich passende Historie vom Typ `Room cleaning`, Karten-ID und abschließender Auftragsstatus zusammenpassen. Für jeden erfolgreichen Raum wird positives `completed_segments`-Signal benötigt. `skipped_segments` und `blocked_rooms` haben Vorrang. Ein global als beendet gemeldeter Auftrag beweist nicht, dass alle Räume sauber sind.
 - Nur wenn für alle angeforderten Räume ein Erfolg oder expliziter Fehlschlag festgestellt wurde, wird der Sammelauftrag automatisch aufgelöst. Nicht gereinigte Räume werden mit ursprünglicher Wartezeit neu eingeplant. Bei nicht ausreichend belegten Ergebnissen bleiben alle Aufträge zur manuellen Auflösung gespeichert; beobachtete blockierte Segmente stehen, soweit eindeutig zuordenbar, in den Batch-Attributen. `last_success` ist der Bestätigungszeitpunkt, nicht der exakte Zeitpunkt der einzelnen Raumreinigung.
 - Nach einem Neustart oder einer unterbrochenen/mehrdeutigen Beobachtung wird nicht blind bestätigt oder erneut gesendet. Ein Neustart während eines aktiven Auftrags macht dessen automatische Korrelation ungültig. Bereits vor dem Update laufende Aufträge benötigen eine manuelle Bestätigung. Parallel ausgelöste Herstellerbefehle lassen sich nicht mit einer garantierten externen Auftrags-ID unterscheiden; für den Test keine anderen Reinigungen starten.
-- Die automatische Auswertung ist bewusst konservativ. Im vorliegenden Gerätediagnoseformat sind Segmentattribute im Ruhezustand leer; die tatsächliche Befüllung während der Reinigung ist noch zu prüfen. Sind diese Werte auch im Betrieb nicht verfügbar, bleibt manuelle Auflösung nötig. Separater Saug-/Wischplan, tatsächliche Shortcut-Profilanwendung, automatische Kartenwechsel, Raumfläche-Import und Matter werden nicht vorgetäuscht und sind noch nicht implementiert.
+- Die automatische Auswertung ist bewusst konservativ. Im vorliegenden Gerätediagnoseformat sind Segmentattribute im Ruhezustand leer; die tatsächliche Befüllung während der Reinigung ist noch zu prüfen. Sind diese Werte auch im Betrieb nicht verfügbar, bleibt manuelle Auflösung nötig. Tatsächliche Shortcut-Profilanwendung, automatische Kartenwechsel, Raumfläche-Import und Matter sind nicht implementiert.
 
 Dokumentation: https://dv.tasshack.com/guide/services/vacuum-services und https://dv.tasshack.com/guide/entities/room-entities.
 
@@ -115,23 +115,24 @@ Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfiguriere
 
 | Einstellung | Standard | Wertebereich / Bedeutung |
 |---|---:|---|
-| Sammeloptimierung aktiv | Ja | Aus = bisheriger Versand aller offenen Räume XX:30 |
+| Sammeloptimierung aktiv | Ja | Aus = Versand offener Räume XX:30 ohne Mindestfreigabe, unter Beachtung der Obergrenze |
 | Mindestanzahl Räume | 3 | 1–255 |
 | Maximale Wartezeit | 4 h | 1–720 h |
 | Mindestfläche | 0 m² | 0–10.000 m²; 0 deaktiviert |
 | Maximale Räume pro Auftrag | 0 | 0 unbegrenzt, sonst mindestens Mindestanzahl |
 | Dringende Aufträge erlauben | Ja | Freigabe bei Dringlichkeit zum nächsten regulären Termin |
-| Vorausschau | 0 h | 0–720 h; 0 deaktiviert |
+| Vorausschau | 0 h | 0–720 h; 0 deaktiviert; nur allgemeine Intervalle |
+| Startzeitfenster | Aus | Optional täglich; Beginn inklusiv, Ende exklusiv, lokale HA-Zeit |
 | Raumfläche | 0 m² | 0–10.000 m²; unbekannte Fläche zählt nicht mit |
 | Abweichende Wartezeit pro Raum | 0 h | 0 = Roboterstandard, sonst 1–720 h |
 
 Die Freigabekriterien sind **ODER**-verknüpft: Mindestanzahl, konfigurierte Mindestfläche der wartenden Räume, abgelaufene Wartefrist oder zugelassener dringender Auftrag. Die Wartefrist ist ein Freigabekriterium, keine garantierte Startzeit: Automatisch wird nur XX:30 geprüft, eine volle Stunde nach Fristablauf ist daher möglich; belegte Roboter, Obergrenzen, ausstehende Bestätigung oder Fehler können weiter verzögern. Überfällige Räume haben Vorrang, danach dringende und anschließend die frühesten Fristen. Die Obergrenze gilt für die gesamte tatsächlich ausgewählte Segmentliste. Ein nicht versendeter Raum bleibt in der Warteschlange. Die Mindestfläche bezieht sich auf die wartenden Räume vor Anwendung der Obergrenze, nicht auf eine garantierte gereinigte Fläche.
 
-Vorausschau ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
+Vorausschau berücksichtigt nur das allgemeine Intervall, keine getrennten Saug-/Wischintervalle. Sie ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
 
 Beispiel: Küche 08:05, Bad 08:50, Esszimmer 09:40 → ein Befehl um 10:30, sofern keine frühere Freigabe und der Roboter bereit ist. Aufträge für andere Roboter zählen nicht dazu. Wiederholte Anforderungen erhöhen die Raumanzahl nicht. Eine dringende Wiederholungsanforderung stuft den vorhandenen Auftrag hoch und erhält dessen ID und Wartebeginn.
 
-Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen. Zwischenwäschen werden weiterhin vom Dreame-Gerät bestimmt. Es werden weder Wasserverbrauch gemessen noch Moppwascheinstellungen verändert. Seit 0.1.7 können explizite Raumreinigungsprofile vor einem Sammelauftrag über die Dreame-Raumentitäten angewendet werden. Separate Saug- und Wischintervalle sind weiterhin nicht implementiert.
+Ziel sind weniger separate Starts und damit weniger potenzielle Moppwaschzyklen. Zwischenwäschen werden weiterhin vom Dreame-Gerät bestimmt. Es werden weder Wasserverbrauch gemessen noch Moppwascheinstellungen verändert. Seit 0.1.7 können explizite Raumreinigungsprofile vor einem Sammelauftrag über die Dreame-Raumentitäten angewendet werden. Separate Saug- und Wischintervalle werden seit 0.1.9 bei der Fälligkeit berücksichtigt.
 
 ### Update von 0.1.1
 
@@ -139,7 +140,7 @@ Vor dem Update Home Assistant sichern, den automatischen Versand deaktivieren un
 
 ## Jetzt reinigen (0.1.8)
 
-Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter und zeitliche bzw. mengenbezogene Mindestfreigaben werden bewusst umgangen. Eine konfigurierte maximale Raumzahl gilt auch beim manuellen Versand. Die Zuordnung einschließlich Ersatzrobotern folgt der normalen Auswahlreihenfolge; der roboterbezogene Button filtert die ausgewählte Zuordnung, er erzwingt keinen Wechsel zu diesem Roboter. Bei belegtem oder nicht erreichbarem Roboter, falscher Karte oder ungeklärtem aktivem Batch erfolgt kein Start. Der Button löst keinen späteren Nachholstart aus. Erneut drücken oder den automatischen Versand verwenden. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
+Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter und zeitliche bzw. mengenbezogene Mindestfreigaben werden bewusst umgangen; ein aktiviertes Startzeitfenster wird eingehalten. Eine konfigurierte maximale Raumzahl gilt auch beim manuellen Versand. Die Zuordnung einschließlich Ersatzrobotern folgt der normalen Auswahlreihenfolge; der roboterbezogene Button filtert die ausgewählte Zuordnung, er erzwingt keinen Wechsel zu diesem Roboter. Bei belegtem oder nicht erreichbarem Roboter, falscher Karte oder ungeklärtem aktivem Batch erfolgt kein Start. Der Button löst keinen späteren Nachholstart aus. Erneut drücken oder den automatischen Versand verwenden. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
 
 Alle Roboter:
 
@@ -154,6 +155,55 @@ action: dodena_cleaning_manager.clean_now
 data:
   robot: vacuum.herbert
 ```
+
+## Gezielte Sofortreinigung und Zeitpläne (0.1.9)
+
+### Drei unterschiedliche Sofortaktionen
+
+- **Raum jetzt reinigen** am Raumgerät: fordert den ausgewählten Raum an und versucht ausschließlich diesen Raum zu starten. Die übrige Warteliste wird nicht mitversendet. Ein bereits laufender Raum wird nicht erneut eingeplant.
+- **Jetzt reinigen** am Verwaltungsgerät oder roboterbezogen: versucht den Versand der bereits wartenden Räume.
+- **Alle Räume jetzt reinigen** am Verwaltungsgerät: fordert alle aktiven, zugeordneten Räume an, unabhängig von deren Intervall. Pausierte, unzugeordnete und bereits aktive Räume werden nicht neu angefordert. Vorhandene einmalige Profile werden dabei nicht überschrieben.
+
+Alle Sofortaktionen halten Karten- und Roboterzuordnung, Verfügbarkeit, pausierte Räume, ungeklärte Batches, Zeitfenster und Raumobergrenzen ein. Kann ein Raum nicht sofort gestartet werden, bleibt er in der Warteliste. Es gibt keinen automatischen sofortigen Nachholstart bei Freiwerden des Roboters. Bei ausgeschaltetem automatischen Versand die entsprechende Aktion erneut ausführen. Die zentralen Aktionen versuchen je verfügbarem Roboter maximal einen Sammelauftrag pro Auslösung; überschüssige Räume bleiben offen.
+
+```yaml
+action: dodena_cleaning_manager.clean_room_now
+data:
+  room: kuche
+```
+
+```yaml
+action: dodena_cleaning_manager.clean_all_now
+```
+
+### Einmalige Reinigungsparameter
+
+Die Aktionen `request_cleaning` (sammeln) und `clean_room_now` (gezielt starten) akzeptieren optional ein Objekt `profile`. Beispiel, wenn Saugstärke und Durchgänge im normalen Raumprofil ausdrücklich eingestellt sind:
+
+```yaml
+action: dodena_cleaning_manager.request_cleaning
+data:
+  room: kuche
+  profile:
+    suction_level: turbo
+    cleaning_times: 2
+```
+
+Zulässige Schlüssel: `cleaning_mode`, `cleaning_route`, `wetness_level`, `cleaning_times`, `suction_level`, `water_volume`, `custom_mopping_route`. Die Werte entsprechen den normalen Raumprofilen. Für tatsächlich veränderte Felder müssen sowohl Ausgangs- als auch Zielwert explizit konfiguriert sein (kein Wechsel von oder zu `inherit` bzw. 0). Dies verhindert ein ungewolltes späteres Übernehmen des geänderten Werts. Unbekannte oder widersprüchliche Felder werden abgewiesen. Die Änderung wird auftragsbezogen gespeichert und bei Fehlschlag für diesen Auftrag erneut verwendet. Ein bestehender normaler wartender Auftrag kann durch die explizite Profilaktion angepasst werden; inkompatible Spezialaufträge müssen zuvor storniert oder abgeschlossen werden. Das reguläre DODENA-Raumprofil wird nicht verändert und beim nächsten entsprechenden regulären Auftrag erneut angewendet. Dreame selbst speichert Einstellungen dauerhaft; kein unmittelbarer Geräte-Rollback nach Ende oder Stornierung. Bei zwischenzeitlichen externen Reinigungen können die geänderten Dreame-Werte noch wirksam sein.
+
+### Getrennte Saug- und Wischintervalle
+
+Im Raumdialog zusätzlich **Saugintervall** und **Wischintervall** (je 0–720 ganze Stunden) einstellen. Sind beide 0, gilt das allgemeine Reinigungsintervall. Sobald eines positiv ist, gilt ausschließlich die separate Terminplanung; das andere Intervall kann 0 sein. Eine explizite normale Reinigungsart ist Voraussetzung. Manuelle Raumanforderungen verwenden das normale Profil, außer bei ausdrücklich gewähltem einmaligem Profil.
+
+Beispiel: Küche saugen alle 24 h, wischen alle 48 h. Sind beide fällig, wird ein kombinierter Auftrag geplant (bei normaler Reinigungsart `mopping_after_sweeping` entsprechend nacheinander); sonst nur der fällige Modus. Unterschiedlich fällige Räume können weiterhin in einem Sammelauftrag kombiniert werden. Nur unterstützte Dreame-Raummodi werden ausgeführt. Der Sensor „Letztes bestätigtes Saugen“ bzw. „Letztes bestätigtes Wischen“ speichert den Bestätigungszeitpunkt der jeweiligen erfolgreichen Reinigungsart. Eine reine Saugfahrt setzt das Wischintervall nicht zurück. Alte bzw. geerbte Reinigungsmodi ohne gesicherten expliziten Modus werden nicht nachträglich als Saugen oder Wischen gewertet. Ohne bisherigen Einzelzeitstempel wird der jeweilige Modus beim nächsten regulären Prüftermin fällig. Stornieren verschiebt beide getrennten Fälligkeiten, ohne einen Reinigungserfolg einzutragen. Vorausschau wird für getrennte Intervalle nicht angewendet. Die separaten Intervalle werden im Raumdialog gespeichert; die bisherige Number-Entität steuert nur das allgemeine Intervall.
+
+### Erlaubtes Startzeitfenster
+
+Unter Sammeloptimierung je Roboter das Zeitfenster aktivieren und Beginn/Ende im Format `HH:MM` eingeben, z. B. `08:00` bis `20:00`. Über Mitternacht laufende Fenster sind möglich. Automatische und manuelle Starts außerhalb des Fensters sind gesperrt; wartende Anforderungen werden gespeichert. Die Endzeit ist exklusiv und ein laufender Auftrag wird nicht abgebrochen. Die Regel bezieht sich auf die Home-Assistant-Zeitzone, einschließlich Zeitumstellung. Ein Start am Rand des Fensters wird vor dem Senden erneut geprüft.
+
+### Gerätespezifische Feuchtigkeitssteuerung
+
+Bei vorhandener eindeutiger Raumzuordnung auf der aktiven Karte wird anhand der registrierten Dreame-Raumentitäten zwischen numerischer Feuchtigkeit und grober Wassermenge unterschieden. Bei bekannter numerischer Steuerung wird die nicht konfigurierte grobe Alternative ausgeblendet (und umgekehrt). Bereits gesetzte Werte bleiben zur Korrektur sichtbar. Bei unbekannter Zuordnung, inaktiver Karte oder Ersatzrobotern können beide Eingaben erscheinen; nach Auswahl der aktiven Karte den Raum erneut bearbeiten. Keine automatische Umrechnung zwischen 1–3 und 1–32. Stationswasser und Moppwäsche werden nicht gesteuert.
 
 ## Automationsaktionen
 
@@ -186,7 +236,7 @@ data:
 
 ## Entwicklung und Prüfungen
 
-Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `optimizer.py` (reine Sammelregeln), `room_config.py` (Raumzuordnung und Segmenterkennung), `registry.py` (gezielte Registry-Bereinigung), `adapters/dreame.py` (Herstellerschnittstelle), `capabilities.py` (lesende Karte/Profil-Erkennung), `completion.py` (reine Ergebniskorrelation), `config_flow.py` (GUI), Entity-Plattformen.
+Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `optimizer.py` (reine Sammelregeln), `windows.py` (lokale Startfenster), `profiles.py` (auftragsbezogene Profile), `room_config.py` (Raumzuordnung und Segmenterkennung), `registry.py` (gezielte Registry-Bereinigung), `adapters/dreame.py` (Herstellerschnittstelle), `capabilities.py` (lesende Karte/Profil-Erkennung), `completion.py` (reine Ergebniskorrelation), `config_flow.py` (GUI), Entity-Plattformen.
 
 `python -m unittest discover -s tests -v` prüft das Auftragsmodell, den Optimierer und den Koordinator mit isolierten HA-Testdoubles. Die Ergebnisse und Grenzen stehen in `QUALITY_REPORT.md`. Die Integration benötigt einen echten Home-Assistant-Test; Mindestversion 2026.10.0 ist ein Entwicklungsziel, noch keine verifizierte Laufzeitkompatibilität.
 

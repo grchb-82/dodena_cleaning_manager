@@ -1,5 +1,7 @@
 """Room cleaning preferences, independent of Home Assistant and the vendor API."""
+from collections.abc import Mapping
 from .optimizer import integer
+from . import model
 
 MODES = ('inherit', 'sweeping', 'sweeping_and_mopping', 'mopping', 'mopping_after_sweeping')
 ROUTES = ('inherit', 'quick', 'standard')
@@ -41,3 +43,40 @@ def update(config, values):
     for key, value in result.items():
         if key in config or key in values and value != DEFAULTS[key]:
             config[key] = value
+
+
+def override(config, changes):
+    """Store a job-only override. Require explicit normal values for changed fields.
+
+    Dreame writes persist; an inherited baseline cannot safely undo a change.
+    """
+    if not isinstance(changes, Mapping) or not changes or set(changes) - set(DEFAULTS):
+        raise ValueError('Invalid one-time profile fields')
+    normal = profile(config)
+    result = profile({**normal, **changes})
+    for field in changes:
+        if result[field] != normal[field] and (normal[field] == DEFAULTS[field] or result[field] == DEFAULTS[field]):
+            raise ValueError('One-time changes require explicit normal and override values')
+    return result
+
+
+def for_job(config, job):
+    """Resolve the actual profile without changing the configured room."""
+    result = dict(config)
+    if 'profile_override' in job:
+        result.update(profile(job['profile_override']))
+    elif job.get('tasks'):
+        tasks = set(job['tasks'])
+        if not tasks <= set(model.TASKS):
+            raise ValueError('Invalid scheduled tasks')
+        if job.get('regular'):
+            tasks.update(model.MODE_TASKS[profile(config)['cleaning_mode']])
+        if tasks == {'vacuum'}:
+            result['cleaning_mode'] = 'sweeping'
+        elif tasks == {'mop'}:
+            result['cleaning_mode'] = 'mopping'
+        else:
+            result['cleaning_mode'] = ('mopping_after_sweeping' if config.get('cleaning_mode') == 'mopping_after_sweeping'
+                                       else 'sweeping_and_mopping')
+    profile(result)
+    return result

@@ -22,4 +22,4 @@ class RoomStatus(ManagerEntity, BinarySensorEntity):
             return self.room['pending'] is not None
         if self.kind == 'active':
             return model.in_flight(self.manager.state, self.key)
-        return model.due(self.manager.state, self.key, utcnow())
+        return model.due(self.manager.state, self.key, utcnow(), self.manager.rooms[self.key])
