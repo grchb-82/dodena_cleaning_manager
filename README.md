@@ -1,6 +1,6 @@
 # DODENA Cleaning Manager
 
-Version **0.1.9 – Gezielte Sofortreinigung und getrennte Reinigungsintervalle (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.10 – Zuverlässigere Raumreinigung und Startdiagnose (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Branding
 
@@ -12,9 +12,19 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update auf 0.1.9
+### Update auf 0.1.10
 
-Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Neue separate Intervalle und Startzeitfenster konfigurieren. Die einzelnen Sofortreinigungsfunktionen zunächst mit einem geeigneten Raum und aktivierter individueller Dreame-Reinigung testen.
+Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. Im Cleaning Manager zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
+
+### Startdiagnose und Abschlussprüfung
+
+- Raumabhängige Dreame-Einstellungen können erst nach einem Wechsel der Reinigungsart verfügbar werden. Der Cleaning Manager überprüft echte Registry-Ziele und wartet begrenzt auf ihre Freigabe. Nicht verfügbare oder nicht unterstützte Einstellungen werden nicht durch andere Werte ersetzt. Bei einem Abbruch können bereits übertragene Einstellungen in Dreame gespeichert bleiben.
+- Der Sensor **Letzter Startfehler** liefert `none`, wenn kein gespeicherter Startfehler vorliegt, sonst einen Fehlercode. Unter `robots` stehen die letzten gespeicherten Probleme pro Roboter, mit Zeitpunkt, Raum-IDs, Details und, soweit vorhanden, Batch-ID und Segmenten. Ein akzeptierter neuer Start entfernt den vorherigen Fehler für diesen Roboter; das ist kein Nachweis einer erfolgreichen Reinigung.
+- Beispiele: `profile_preparation_failed` (fehlende, deaktivierte oder nicht unterstützte Raumentität; individuelle Reinigung aus), `profile_timeout`, `profile_not_confirmed`, `map_mismatch`, `robot_not_ready`, `outside_window`, `dispatch_minute_expired`, `telemetry_changed`, `dispatch_uncertain`, `non_room_task`, `non_room_history`. Nicht ausführbare Anforderungen bleiben in der Warteliste. Bei einem unklaren bereits versandten Auftrag ist eine manuelle Prüfung und Auflösung nötig, statt erneut zu starten.
+- Die Integration protokolliert den Segmentdienst und die angeforderten Segment-IDs auf INFO-Ebene. Im Sensor „Laufende Sammelaufträge“ stehen `dispatch_service`, `command_at` und verfügbare Korrelationsdaten bzw. `completion_review`. Bei widersprüchlichem Auftragsstatus wird keine automatische erfolgreiche Raumreinigung verbucht. Die Abschlussprüfung beobachtet zusätzlich Zustandsänderungen des Roboters. Eine vollständige Raumzuordnung und positive Abschlussdaten sind weiterhin Voraussetzung.
+- Beschädigte oder unbekannte Raumzeitstempel werden als unbekannt behandelt; bei aktiviertem Intervall kann dadurch eine Reinigung fällig werden. Gültige Stornierungszeitpunkte bleiben dabei wirksam. Kritische Auftrags- und Reservierungsdaten werden nicht als unbekannte Raumhistorie verworfen.
+
+Bei einem Fehler im Dreame-Raumentitätsstatus (z. B. permanent nicht verfügbare Optionen nach Aktivierung der individuellen Reinigung) auch die installierte Dreame-Integrationsversion prüfen. Ein direkter Zonen- oder Gesamtflächen-Fallback findet nicht statt. Der Cleaning Manager schaltet globale Dreame-Einstellungen nicht automatisch um.
 
 ### Update von 0.1.5
 

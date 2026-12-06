@@ -1,20 +1,16 @@
-# Commit message – v0.1.9
+# Commit message – v0.1.10
 
 ## Title
 
-v0.1.9 – Scoped Immediate Cleaning and Independent Schedules
+v0.1.10 – Room Cleaning Reliability and Dispatch Diagnostics
 
 ## Extended description
 
-- Fix room caps when batch optimization is disabled.
-- Prevent stale configuration dialogs from overwriting live cleaning intervals.
-- Compare cancellation and completion timestamps chronologically.
-- Add single-room and all-room immediate cleaning buttons and actions.
-- Add persistent job-only profile overrides to queued and immediate requests.
-- Add independent vacuuming and mopping intervals and confirmed timestamps.
-- Combine simultaneous vacuum and mop requirements in a compatible room mode.
-- Add per-robot local cleaning start windows, including overnight windows.
-- Select moisture controls based on positively identified room capabilities.
-- Add targeted tests for concurrent dispatch, profile overrides, schedules, storage and configuration safety.
-
-Experimental release. All 245 local tests passed; live HA and physical robot validation remain pending.
+- Fix room profile preparation when a cleaning mode change unlocks dependent controls.
+- Recognize customized cleaning through the verified robot switch when the vacuum attribute is missing.
+- Improve verification of room settings and report unavailable or unsupported options.
+- Validate segment requests before dispatch and reject invalid room identifiers.
+- Correlate cleaning history with the actual command time and Dreame's timestamp precision.
+- Observe robot state changes and reject non-room cleaning evidence.
+- Handle unknown and malformed room timestamps without interrupting interval scheduling.
+- Add a persistent Last start error sensor with per-robot dispatch details.

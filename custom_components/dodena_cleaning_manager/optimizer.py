@@ -110,14 +110,16 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
             if config['vacuum'] != robot or config['segment'] <= 0:
                 continue
             room = state['rooms'][key]
-            if room['pending'] or model.in_flight(state, key) or not room['last_success']:
+            success = model.room_timestamp(room['last_success'])
+            if room['pending'] or model.in_flight(state, key) or success is None:
                 continue
             # A cancellation must not be bypassed by speculative cleaning.
-            if room['last_cancel'] and datetime.fromisoformat(room['last_cancel']) >= datetime.fromisoformat(room['last_success']):
+            cancelled = model.room_timestamp(room['last_cancel'])
+            if cancelled is not None and cancelled >= success:
                 continue
             if not any(model.separate_intervals(config).values()) and model.due(state, key, future):
                 early.append(key)
         early.sort(key=lambda key: (
-            datetime.fromisoformat(state['rooms'][key]['last_success'])
+            model.room_timestamp(state['rooms'][key]['last_success'])
             + timedelta(hours=state['rooms'][key]['interval']), key))
     return BatchPlan(tuple(selected), tuple(early[:limit-len(selected)]), reason)

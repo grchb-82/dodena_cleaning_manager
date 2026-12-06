@@ -1,38 +1,38 @@
-# Quality report – v0.1.9
+# Quality and safety report – v0.1.10
 
-## Baseline and confirmed corrections
+## Scope and evidence
 
-The supplied v0.1.8 ZIP was extracted into a new workspace. All 203 baseline tests passed before editing. The coordinator, queue model, policy, configuration flow, room profile adapter, action schema, entity lifecycle and translations were reviewed. Temperature 0.1 was used as an orientation for conservative implementation; actual model temperature is not adjustable here.
+Base: the supplied `dodena_cleaning_manager_v0.1.9.zip`. The HA activity screenshot shows three rooms reserved and returned to the queue at the same second at successive XX:30 checks. The Dreame app history shows separate zone-cleaning entries; neither screenshot identifies the caller or exact preparation exception. The earlier Herbert diagnosis shows customized cleaning disabled, room controls unavailable at that time, map 2 selected, and whole-second history timestamps. The current live robot configuration and Dreame integration version were not available.
 
-Three reproducible defects were observed against the extracted v0.1.8 code:
+The vendor's public service documentation and source confirm separate segment and zone services, device-scoped room unique IDs, mode-dependent availability, and the segment service's numeric room IDs. References:
 
-1. A disabled optimizer with a maximum batch size of one released three queued rooms. The cap now applies in that branch.
-2. An edit form displaying a 24-hour interval, followed by a live Number change to 48 hours, staged the stale value of 24 hours when submitted. Unchanged form fields now preserve the newer value; conflicting changes are rejected. The coordinator also checks the previous value under its lock before committing staged options from multi-step flows.
-3. A success timestamp `12:00+02:00` and a later cancellation at `11:00+00:00` were ordered lexically. At `12:00+00:00` with a two-hour interval, v0.1.8 incorrectly returned due=true. The calculation now compares actual instants and returns false.
-
-## Design decisions
-
-- Separate intervals are configured in room options, 0–720 hours. If either is positive, the general interval is not used for automatic scheduling. Explicit normal modes are required to make manual requests predictable. One shared cancellation postpones both schedules; lookahead is limited to the general schedule.
-- Scheduled task types and one-time profiles are persisted with the request. When both separate tasks are due, a combined mode is used, preferring the configured sequential mode if applicable. Confirmed explicit modes determine which task timestamps advance. No mode is guessed for older or inherited jobs. New specialized work is rejected if it would replace an incompatible pending or active request. A normal queued request can be explicitly overridden; the queue still contains at most one waiting request per room.
-- The scoped and all-room actions share the coordinator's lock, durable reservation, map checks, profile validation and command path. All-room starts skip unassigned, paused and active rooms. A blocked request stays pending; manual release is not a continuous retry engine.
-- All dispatch paths honor optional daily per-robot start windows using the HA time zone. Windows are half-open, support midnight crossing and are rechecked after storage and profile preparation. They do not stop an ongoing batch.
-- Overrides accept only known profile fields and require explicit normal and changed values. Configuration is not modified; device-side settings persist until the next applicable normal managed cleaning. No physical rollback is attempted. This limitation also applies if preparation only partially succeeds.
-- Moisture selector adaptation uses the registry of an explicitly mapped active room. With an unknown or inactive mapping, fallback robot or configured alternative, fields remain available rather than guessing. Capability is not inferred from a missing live value. Dreame write support is verified again during dispatch. No base-station controls were added.
-
-## External interface references
-
-- https://dv.tasshack.com/guide/entities/room-entities
 - https://dv.tasshack.com/guide/services/vacuum-services
-- https://www.home-assistant.io/docs/blueprint/selectors/
-- https://github.com/home-assistant/core/blob/dev/homeassistant/util/dt.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/select.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/number.py
+- https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/dreame/device.py
+- https://github.com/Tasshack/dreame-vacuum/issues/1851 (upstream availability-refresh issue, not established on Herbert)
 
-## Checks
+## Reproduced defects
 
-- 245 local unit and regression tests (203 baseline tests, 42 new tests). Existing button and service fixture assertions were extended for the new entities/actions.
-- Baseline failure reproductions and post-fix checks for room cap, stale interval and offset comparison.
-- Scoped room isolation, all-room selection, concurrent starts, pause and availability, duplicate suppression, storage failure, shutdown, profile failure/retry/restart, incompatibility rejection, explicit mode timestamps, separate intervals, window close during reservation and profile preparation, overnight and repeated DST hour, config dialog and moisture capability selection.
-- Python compile, JSON/YAML duplicate-key rejection and translation parity; service description/schema registration checks; clean ZIP extraction and repeated regression run.
+Five targeted regression cases run against the original v0.1.9 archive fail as expected: mop moisture unavailable until a mode change; suction unavailable until a mode change; whole-second history excluded by a fractional command/reservation timestamp; invalid success timestamp breaking interval calculation despite a valid cancellation; invalid timestamp breaking the sensor. All five pass with the corrected implementation.
 
-## Boundaries
+## Crosscheck and decisions
 
-The tests use isolated HA doubles and simulated Dreame states. No live HA frontend, authorization runtime or robot/firmware test was performed. Customized cleaning and the corresponding supported room entities are required; an unsupported combined or sequential mode blocks the affected batch. Confirmation of a room's success uses the existing conservative completion evidence; manual confirmation must accurately reflect the requested cleaning mode. The timestamp is the confirmation time, not an independently measured physical cleaning end time. Other applications can alter Dreame settings or trigger jobs outside this coordinator. The time windows and manual actions are not physical safety interlocks. Separate intervals do not calculate water savings. Experimental release.
+- Required registry identities, disabled entities, allowed options, ranges, and map guards are checked. Deferred validation is limited to mode-dependent controls when a verified mode transition is planned; no setting is written before it becomes available. All final requested values must be confirmed. Global customized cleaning is not automatically enabled. Unsupported fields are not silently ignored.
+- Both coordinator and adapter reject invalid segment lists. There is no zone or whole-map fallback. Durable reservation precedes a physical start; a definite preparation failure returns requests, while a possibly sent command remains unresolved. Diagnostics do not replace the safety checks.
+- Start diagnostics are persisted per robot and cleared for that robot on an accepted command. A subsequent observed non-room task/history can record a new error. Queue blockers are grouped in a separate module. Uncertain active batches are not automatically resent. The warning log also records start blockers; generic vendor exceptions are represented by type in the sensor, not by arbitrary exception payload.
+- Completion requires matching segment observations, fresh history, the expected map and count, and positive per-room outcomes. A non-room task/history invalidates automatic correlation. Whole-second timestamps are accepted only in the presence of the other required evidence. Additional robot state-change observations do not constitute a completion guarantee; periodic observation remains necessary.
+- Room timestamp parsing handles invalid strings, non-string values and missing timezone information. Invalid room history is treated as unknown; a positive interval may become due. Valid cancellation anchors are respected. Critical queued job and reservation timestamps are not silently normalized.
+- No blind zone conversion, no automatic card switching, no unsupported raw device-setting writes, no automatic removal of existing active reservations after a crash. A batch can still be blocked by an unavailable explicitly configured field; earlier device-side profile changes can remain. No statistics or additional time-window features were added to this reliability-focused release.
+
+## Local verification
+
+- 245 original tests retained; 27 new targeted cases; 272 total pass.
+- Reproduced five failing cases against v0.1.9, corrected, reran full suite through successive crosschecks.
+- Python compilation, JSON/YAML parsing with duplicate-key rejection, translation-key parity, version metadata and bytewise comparison of original tests and branding assets verified.
+- Original source files reviewed before modification; archive comparison identifies only the targeted modules, new diagnostics module/test, version metadata and documentation.
+- Final archive checked by CRC and full test suite from a clean extracted archive (see TEST_RESULTS.txt).
+
+## Remaining validation
+
+This is an experimental release. No running Home Assistant installation, robot, fresh HA logs or physical command feedback were accessible. The simulated regressions demonstrate real code defects but do not prove which triggered the user's observed failures. The new sensor and a controlled single-room test should distinguish remaining Dreame limitations from manager-side errors. Firmware-specific unsupported modes/options must still be corrected in configuration or the vendor integration; no fallback silently changes cleaning intent.

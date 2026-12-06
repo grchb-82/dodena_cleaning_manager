@@ -1,14 +1,13 @@
 from copy import deepcopy
-from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
-from .model import waiting_since, room_enabled
+from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
+    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
 
 
 class RoomTime(ManagerEntity, SensorEntity):
@@ -21,7 +20,7 @@ class RoomTime(ManagerEntity, SensorEntity):
     @property
     def native_value(self):
         value = self.room.get(self.field)
-        return datetime.fromisoformat(value) if value else None
+        return room_timestamp(value)
 
 
 class QueueSensor(ManagerEntity, SensorEntity):
@@ -86,3 +85,22 @@ class CapabilitySensor(ManagerEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         return {'robots': self.manager.robot_capabilities()}
+
+
+class StartErrorSensor(ManagerEntity, SensorEntity):
+    """Persisted latest unresolved dispatch issue, with per-robot details."""
+    _attr_icon = 'mdi:alert-circle-outline'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'last_start_error', 'Letzter Startfehler')
+
+    @property
+    def native_value(self):
+        errors = self.manager.state.get('start_errors', {})
+        latest = max(errors.values(), key=lambda item: item['at'], default=None)
+        return latest['code'] if latest else 'none'
+
+    @property
+    def extra_state_attributes(self):
+        errors = self.manager.state.get('start_errors', {})
+        return {'robots': deepcopy(errors)}

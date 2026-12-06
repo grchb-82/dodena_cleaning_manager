@@ -223,6 +223,9 @@
       "capabilities": {
         "name": "Robot capabilities"
       },
+      "last_start_error": {
+        "name": "Last start error"
+      },
       "last_vacuum": {
         "name": "Last confirmed vacuuming"
       },

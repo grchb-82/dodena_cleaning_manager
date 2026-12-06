@@ -223,6 +223,9 @@
       "capabilities": {
         "name": "Roboterfähigkeiten"
       },
+      "last_start_error": {
+        "name": "Letzter Startfehler"
+      },
       "last_vacuum": {
         "name": "Letztes bestätigtes Saugen"
       },

@@ -6,12 +6,29 @@ class DreameAdapter:
     def __init__(self, hass):
         self.hass = hass
 
-    def ready(self, robot):
-        state = self.hass.states.get(robot)
+    def readiness_issue(self, robot):
         entry = er.async_get(self.hass).async_get(robot)
-        return bool(entry and entry.platform == 'dreame_vacuum' and state and state.state in ('docked', 'idle') and self.hass.services.has_service('dreame_vacuum', 'vacuum_clean_segment'))
+        state = self.hass.states.get(robot)
+        if not entry or entry.platform != 'dreame_vacuum':
+            return 'Dreame vacuum registry identity unavailable'
+        if state is None:
+            return 'Robot state missing'
+        if state.state not in ('docked', 'idle'):
+            return f'Robot state: {state.state}; expected docked or idle'
+        if not self.hass.services.has_service('dreame_vacuum', 'vacuum_clean_segment'):
+            return 'Missing action: dreame_vacuum.vacuum_clean_segment'
+        return None
+
+    def ready(self, robot):
+        return self.readiness_issue(robot) is None
 
     async def send(self, robot, segments):
+        # Never pass coordinates, an empty list or a duplicate room to the
+        # segment service. No zone or whole-map fallback is permitted.
+        if (not isinstance(segments, list) or not segments
+                or any(type(segment) is not int or not 1 <= segment <= 255 for segment in segments)
+                or len(set(segments)) != len(segments)):
+            raise ValueError('Expected unique numeric Dreame room segments')
         await self.hass.services.async_call('dreame_vacuum', 'vacuum_clean_segment', {'entity_id': robot, 'segments': segments}, blocking=True)
 
     def telemetry(self, robot):

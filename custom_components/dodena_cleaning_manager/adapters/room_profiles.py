@@ -14,6 +14,10 @@ class ProfileError(RuntimeError):
     """Requested settings cannot be confirmed."""
 
 
+class SettingUnavailable(ProfileError):
+    """A registered property is not currently available."""
+
+
 class MissingRoomEntity(ProfileError):
     """No registry entry exists for this room property."""
 
@@ -39,6 +43,8 @@ class RoomProfiles:
             # The upstream segment unique ID contains the room ID and property.
             # Never infer a writable target from a user-renamable entity ID.
             if pattern.search(unique):
+                if getattr(entry, 'disabled_by', None) is not None:
+                    raise ProfileError(f'Room entity disabled: {entry.entity_id}')
                 matches.append(entry.entity_id)
         if not matches:
             raise MissingRoomEntity(f'Missing room entity: {segment}/{field}')
@@ -47,13 +53,40 @@ class RoomProfiles:
         return matches[0]
 
     def customized(self, robot):
+        """Use the vacuum attribute or its verified device-local switch.
+
+        Conflicting reports fail closed. Never change the global switch.
+        """
+        from homeassistant.helpers import entity_registry as er
         state = self.hass.states.get(robot)
-        return bool(state and state.attributes.get('customized_cleaning') is True)
+        if not state or state.state in ('unknown', 'unavailable'):
+            return False
+        attribute = state.attributes.get('customized_cleaning')
+        registry = er.async_get(self.hass)
+        owner = registry.async_get(robot)
+        if not owner or owner.platform != 'dreame_vacuum' or not owner.device_id:
+            return False
+        switches = []
+        for entry in er.async_entries_for_device(registry, owner.device_id):
+            if (entry.platform != owner.platform or entry.config_entry_id != owner.config_entry_id
+                    or entry.device_id != owner.device_id or not entry.entity_id.startswith('switch.')):
+                continue
+            unique = str(getattr(entry, 'unique_id', ''))
+            if (getattr(entry, 'translation_key', None) == 'customized_cleaning'
+                    or unique.endswith('_customized_cleaning')) and '_room_' not in unique:
+                switches.append(entry.entity_id)
+        if len(switches) > 1:
+            return False
+        if switches:
+            switch = self.hass.states.get(switches[0])
+            if switch and switch.state in ('on', 'off'):
+                return switch.state == 'on' and attribute is not False
+        return attribute is True
 
     def check_value(self, entity, field, value):
         state = self.hass.states.get(entity)
         if not state or state.state in ('unknown', 'unavailable'):
-            raise ProfileError(f'Room setting unavailable: {entity}')
+            raise SettingUnavailable(f'Room setting unavailable: {entity}')
         if field == 'wetness_level':
             attrs = state.attributes
             try:
@@ -66,11 +99,14 @@ class RoomProfiles:
             except (KeyError, ValueError, TypeError, OverflowError) as exc:
                 raise ProfileError(f'Invalid moisture range: {entity}') from exc
         options = state.attributes.get('options')
-        if not isinstance(options, (list, tuple)) or value not in options:
-            raise ProfileError(f'Unsupported room option: {entity}/{value}')
+        if not isinstance(options, (list, tuple)) or not options or all(
+                option in ('unknown', 'unavailable') for option in options):
+            raise SettingUnavailable(f'Room setting options unavailable: {entity}')
+        if value not in options:
+            raise ProfileError(f'Unsupported room option: {entity}/{value}; options={options}')
         return state.state == value
 
-    def plan(self, robot, rooms):
+    def plan(self, robot, rooms, *, allow_mode_transition=False):
         if not self.customized(robot):
             raise ProfileError('Enable Dreame customized cleaning before using room profiles')
         result = []
@@ -81,6 +117,7 @@ class RoomProfiles:
             order = ('cleaning_mode', 'cleaning_times', 'suction_level',
                      'wetness_level', 'water_volume', 'cleaning_route', 'custom_mopping_route')
             mode = room.get('cleaning_mode', 'inherit')
+            changing_mode = False
             for field in order:
                 if field not in settings:
                     continue
@@ -101,7 +138,18 @@ class RoomProfiles:
                     field = 'mop_pad_humidity'
                     value = {'low': 'slightly_dry', 'medium': 'moist', 'high': 'wet'}[value]
                     entity = self.entity(robot, room['segment'], field)
-                self.check_value(entity, field, value)
+                try:
+                    matches = self.check_value(entity, field, value)
+                except SettingUnavailable:
+                    # Dreame hides mode-dependent controls until the room mode
+                    # changes. Still require a real, enabled registry target.
+                    if not (allow_mode_transition and changing_mode and field in (
+                            'suction_level', 'wetness_level', 'water_volume',
+                            'mop_pad_humidity', 'cleaning_route', 'custom_mopping_route')):
+                        raise
+                    matches = False
+                if field == 'cleaning_mode':
+                    changing_mode = not matches
                 result.append((entity, field, value, room['segment']))
         if len({item[0] for item in result}) != len(result):
             raise ProfileError('Duplicate room setting entity')
@@ -121,17 +169,36 @@ class RoomProfiles:
         """Preflight every setting, then write and verify only changed values."""
         if not guard():
             raise ProfileError('Dispatch guard failed')
-        plan = self.plan(robot, rooms)
+        plan = self.plan(robot, rooms, allow_mode_transition=True)
         for entity, field, value, _ in plan:
             domain, service, _ = self.action(field)
-            if not self.check_value(entity, field, value) and not self.hass.services.has_service(domain, service):
+            try:
+                matches = self.check_value(entity, field, value)
+            except SettingUnavailable:
+                # Only deferred controls can reach this point.
+                matches = False
+            if not matches and not self.hass.services.has_service(domain, service):
                 raise ProfileError(f'Missing action: {domain}.{service}')
         for entity, field, value, segment in plan:
             if not guard() or not self.customized(robot):
                 raise ProfileError('Dispatch guard failed during profile preparation')
             if self.entity(robot, segment, field) != entity:
                 raise ProfileError('Room entity changed during preparation')
-            if self.check_value(entity, field, value):
+            # Wait for the coordinator to expose controls unlocked by a mode
+            # change. No write is allowed until range/options are confirmed.
+            for attempt in range(10):
+                if not guard() or not self.customized(robot):
+                    raise ProfileError('Dispatch guard failed while waiting for room setting')
+                if self.entity(robot, segment, field) != entity:
+                    raise ProfileError('Room entity changed during preparation')
+                try:
+                    matches = self.check_value(entity, field, value)
+                    break
+                except SettingUnavailable:
+                    if attempt == 9:
+                        raise
+                    await asyncio.sleep(0.5)
+            if matches:
                 continue
             domain, service, key = self.action(field)
             if not self.hass.services.has_service(domain, service):
@@ -141,8 +208,11 @@ class RoomProfiles:
             for _ in range(10):
                 if not guard() or not self.customized(robot):
                     raise ProfileError('Dispatch guard failed while confirming settings')
-                if self.check_value(entity, field, value):
-                    break
+                try:
+                    if self.check_value(entity, field, value):
+                        break
+                except SettingUnavailable:
+                    pass
                 await asyncio.sleep(0.5)
             else:
                 raise ProfileError(f'Room setting not confirmed: {entity}')

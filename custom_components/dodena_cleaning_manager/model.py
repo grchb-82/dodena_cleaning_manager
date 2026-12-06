@@ -89,11 +89,26 @@ def room_enabled(state, key):
     return state['rooms'][key].get('enabled', True)
 
 
+ROOM_TIMESTAMPS = ('last_request', 'last_success', 'last_cancel', 'last_vacuum', 'last_mop')
+
+
+def room_timestamp(value):
+    """A valid aware timestamp, or None for unknown/damaged room history."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed if parsed.utcoffset() is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def interval_due(hours, success, cancelled, now):
     if not hours:
         return False
     # Compare instants, not ISO strings (different UTC offsets can reverse order).
-    anchor = max((datetime.fromisoformat(value) for value in (success, cancelled) if value), default=None)
+    anchor = max((parsed for value in (success, cancelled)
+                  if (parsed := room_timestamp(value)) is not None), default=None)
     return anchor is None or (datetime.fromisoformat(now) - anchor).total_seconds() >= hours * 3600
 
 

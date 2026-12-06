@@ -52,54 +52,80 @@ def evaluate(batch, snapshot):
             or type(count) is not int
             or count not in (evidence['count'], evidence['count'] + 1)
             or state in (None, 'unknown', 'unavailable')):
-        evidence['invalid'] = True
+        evidence.update(invalid=True, review='map_counter_or_availability_changed')
+        return None
+    task = snapshot.get('task_status')
+    non_room_tasks = ('zone_cleaning', 'zone_cleaning_paused', 'zone_mopping_paused',
+                      'zone_docking_paused', 'spot_cleaning', 'spot_cleaning_paused',
+                      'auto_cleaning', 'auto_cleaning_paused', 'auto_mopping_paused',
+                      'fast_mapping')
+    if ((state in ('cleaning', 'paused', 'returning') or count == evidence['count'] + 1)
+            and task in non_room_tasks):
+        evidence.update(invalid=True, review='non_room_task')
         return None
     active = segment_set(snapshot.get('active_segments'))
-    if state == 'cleaning':
+    if state == 'cleaning' or (evidence['matched'] and state in ('returning', 'paused')):
         if active and active != requested:
-            evidence['invalid'] = True
+            evidence.update(invalid=True, review='different_active_segments')
             return None
-        if active == requested:
+        if active == requested and state == 'cleaning':
             evidence['matched'] = True
+        # Dreame may publish the last segment completion while returning.
+        # Only use a still-matching explicit segment list.
         if evidence['matched'] and active == requested:
             for field in ('completed', 'skipped'):
                 values = segment_set(snapshot.get(field + '_segments'))
                 if values is not None:
                     if not values <= requested:
-                        evidence['invalid'] = True
+                        evidence.update(invalid=True, review='unexpected_room_result')
                         return None
                     evidence[field] = sorted(set(evidence[field]) | values)
     if state not in ('docked', 'idle') or count != evidence['count'] + 1:
         return None
-    if not evidence['matched']:
-        evidence['review'] = 'no_observed_matching_start'
+    if task != 'completed':
+        evidence['review'] = 'waiting_for_completed_task_status'
         return None
-    if snapshot.get('task_status') != 'completed':
-        return None
-    sent_at = datetime.fromisoformat(batch['at']).timestamp()
+    # Dreame history uses whole seconds. A start in the same second as the
+    # command must not be excluded by its fractional HA timestamp. Fresh
+    # history, a new counter and observed matching segments remain required.
+    sent_at = math.floor(datetime.fromisoformat(batch.get('command_at', batch['at'])).timestamp())
     rows = [r for r in history_entries(snapshot) if r['timestamp'] > evidence['history_at']
             and r['timestamp'] >= sent_at]
     if len(rows) != 1:
         if len(rows) > 1:
-            evidence['invalid'] = True
+            evidence.update(invalid=True, review='ambiguous_history')
+        else:
+            evidence['review'] = 'waiting_for_fresh_history'
         return None
     row = rows[0]
-    if row.get('status') != 'Room cleaning' or type(row.get('completed')) is not bool:
+    if not isinstance(row.get('status'), str) or not row['status']:
+        evidence['review'] = 'missing_history_task_type'
+        return None
+    if row['status'] != 'Room cleaning':
+        evidence.update(invalid=True, review='non_room_history')
+        return None
+    if not evidence['matched']:
+        evidence['review'] = 'no_observed_matching_start'
+        return None
+    if type(row.get('completed')) is not bool:
+        evidence['review'] = 'invalid_history_result'
         return None
     if 'map_id' in row and row['map_id'] != evidence['map_id']:
-        evidence['invalid'] = True
+        evidence.update(invalid=True, review='history_map_mismatch')
         return None
     blocked = row.get('blocked_rooms', {})
     if not isinstance(blocked, dict):
+        evidence['review'] = 'invalid_blocked_rooms'
         return None
     blocked_ids = set()
     for key in blocked:
         if (not isinstance(key, str) or len(key) > 3 or not key.isascii()
                 or not key.isdecimal() or not 1 <= int(key) <= 255):
+            evidence['review'] = 'invalid_blocked_rooms'
             return None
         blocked_ids.add(int(key))
     if not blocked_ids <= requested:
-        evidence['invalid'] = True
+        evidence.update(invalid=True, review='unexpected_blocked_rooms')
         return None
     failed = blocked_ids | set(evidence['skipped'])
     evidence['blocked'] = sorted(blocked_ids)
