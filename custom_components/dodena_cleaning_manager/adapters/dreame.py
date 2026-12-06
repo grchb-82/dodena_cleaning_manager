@@ -87,6 +87,13 @@ class DreameAdapter:
                 continue
             if key == 'cleaning_history':
                 snapshot[fields[key]] = dict(value.attributes)
+                # HA records when the history sensor received its new start
+                # timestamp. It is an observation of completion, not the
+                # physical end time.
+                snapshot['history_state_at'] = value.state
+                changed = getattr(value, 'last_changed', None)
+                if changed is not None and hasattr(changed, 'isoformat'):
+                    snapshot['history_observed_at'] = changed.isoformat()
             elif key == 'cleaning_count':
                 if value.state.isascii() and value.state.isdecimal():
                     snapshot[fields[key]] = int(value.state)

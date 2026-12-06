@@ -3,11 +3,12 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
 from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
+from .diagnostic_messages import describe
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
+    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m), CompletionErrorSensor(m), ProfileWarningSensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
 
 
 class RoomTime(ManagerEntity, SensorEntity):
@@ -87,20 +88,44 @@ class CapabilitySensor(ManagerEntity, SensorEntity):
         return {'robots': self.manager.robot_capabilities()}
 
 
-class StartErrorSensor(ManagerEntity, SensorEntity):
-    """Persisted latest unresolved dispatch issue, with per-robot details."""
+class DiagnosticSensor(ManagerEntity, SensorEntity):
+    """Persistent per-robot diagnostics; stable code and readable description."""
     _attr_icon = 'mdi:alert-circle-outline'
-
-    def __init__(self, m):
-        super().__init__(m, None, 'last_start_error', 'Letzter Startfehler')
+    field = ''
 
     @property
     def native_value(self):
-        errors = self.manager.state.get('start_errors', {})
+        errors = self.manager.state.get(self.field, {})
         latest = max(errors.values(), key=lambda item: item['at'], default=None)
         return latest['code'] if latest else 'none'
 
     @property
     def extra_state_attributes(self):
-        errors = self.manager.state.get('start_errors', {})
-        return {'robots': deepcopy(errors)}
+        errors = deepcopy(self.manager.state.get(self.field, {}))
+        config = getattr(getattr(self.manager, 'hass', None), 'config', None)
+        language = getattr(config, 'language', 'en')
+        for issue in errors.values():
+            issue['message'] = describe(issue, language)
+        return {'robots': errors}
+
+
+class StartErrorSensor(DiagnosticSensor):
+    field = 'start_errors'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'last_start_error', 'Letzter Startfehler')
+
+
+class CompletionErrorSensor(DiagnosticSensor):
+    field = 'completion_errors'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'last_completion_error', 'Letzter Abschlussfehler')
+
+
+class ProfileWarningSensor(DiagnosticSensor):
+    field = 'profile_warnings'
+    _attr_icon = 'mdi:information-outline'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'profile_warning', 'Profilhinweise')

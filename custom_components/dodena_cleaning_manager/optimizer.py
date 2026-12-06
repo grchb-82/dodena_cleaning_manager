@@ -14,6 +14,8 @@ DEFAULT_POLICY = {
     'max_rooms': 0,
     'allow_urgent': True,
     'lookahead_hours': 0,
+    'auto_customized': False,
+    'strict_route': False,
     **windows.DEFAULTS,
 }
 POLICY_LIMITS = {
@@ -40,7 +42,7 @@ def policy_for(policies, robot):
     if not isinstance(overrides, Mapping):
         raise ValueError('Invalid robot policy')
     policy = {**DEFAULT_POLICY, **overrides}
-    for key in ('enabled', 'allow_urgent'):
+    for key in ('enabled', 'allow_urgent', 'auto_customized', 'strict_route'):
         if type(policy[key]) is not bool:
             raise ValueError(f'Invalid boolean policy: {key}')
     for key, limits in POLICY_LIMITS.items():

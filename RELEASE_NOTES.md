@@ -1,42 +1,41 @@
-# DODENA Cleaning Manager v0.1.10
+# DODENA Cleaning Manager v0.1.11
 
-## Room Cleaning Reliability and Dispatch Diagnostics
+## Reliable Room Completion and Adaptive Dreame Profiles
 
 ### Bug Fixes
 
-- Fix premature profile preparation failures when changing the room cleaning mode makes dependent controls available.
-- Wait for room settings and options to become available after a mode change before applying and confirming them.
-- Recognize customized cleaning through the verified robot switch when the vacuum attribute is missing; reject conflicting reports.
-- Reject disabled room entities and unsupported profile options explicitly.
-- Validate numeric room segment requests before dispatch, without falling back to zone or whole-map cleaning.
-- Correlate cleaning history with the actual command time and account for Dreame's whole-second timestamps.
-- Observe additional robot state changes and collect matching completion evidence while returning or paused.
-- Reject non-room cleaning evidence without recording successful room cleaning timestamps.
-- Handle unknown, unavailable and malformed room timestamps in interval scheduling and timestamp sensors.
+- Resume previously verified room-cleaning evidence after integration reloads and restarts, provided the recorded command and correlation data remain valid.
+- Recognize completed single-room requests using matching room history, map identity, observed segments, cleaning counter and successful completion status when completed-segment telemetry is missing.
+- Correlate Dreame task completion events with fresh history and exact segment assignments for supported multi-room batches.
+- Keep blocked, skipped and insufficiently evidenced rooms from being incorrectly marked as cleaned.
+- Record a correlated completion observation time where available instead of always using the later confirmation time.
+- Update the last request timestamp when an existing queued room is explicitly requested again, without losing its original queue age.
+- Handle cleaning-mode-dependent route availability and isolate identified room-specific preparation failures before dispatch.
 
-### Diagnostics
+### Improvements
 
-- Add a persistent **Last start error** sensor with per-robot error codes, details, affected rooms, and available batch and segment identifiers.
-- Report preparation errors, unavailable controls, failed dispatch guards, invalid mappings and uncertain commands.
-- Record the segment service and command time in active batch diagnostics.
-- Report missing or conflicting completion evidence for manual review.
+- Filter room profile choices using identifiable active-map Dreame controls and their advertised options.
+- Support Standard, Quick, Intensive and Deep routes where offered by the robot.
+- Allow a positively identified inapplicable optional route to be omitted with a diagnostic warning; enable strict route enforcement to reject that room instead.
+- Add optional automatic activation of customized cleaning, with device-specific verification and explicit opt-in.
+- Add persistent Last completion error and Profile warnings sensors with per-robot details and German diagnostic messages.
 
 ### Requirements and Limitations
 
-- Explicit room profiles require customized cleaning to be enabled in Dreame. Unsupported or unavailable settings prevent dispatch rather than silently changing the requested profile.
-- A failed profile preparation can leave previously applied Dreame settings in place.
-- Uncertain commands and insufficient completion evidence require manual review; no automatic duplicate start is issued.
-- Automatic completion requires sufficient matching room telemetry from the robot.
+- Previously invalidated, uncertain or insufficiently correlated batches still require manual review; they are not automatically restarted or accepted as successful.
+- Multi-room completion requires sufficient segment-specific evidence or a matching completion event together with fresh successful history.
+- The recorded completion time is a correlated observation, not necessarily the exact physical end of each room's cleaning.
+- Available options depend on the robot, active map and cleaning mode. Reopen room configuration after changing the mode to refresh live choices.
+- Global activation of customized cleaning is optional and remains enabled after use. Unsupported mandatory settings are not silently substituted.
+- External concurrent cleaning commands cannot always be distinguished without a manufacturer-issued job identifier.
 
 ### Upgrade Instructions
 
-1. Disable automatic dispatch and resolve active cleaning batches.
-2. Create a Home Assistant backup.
-3. Install v0.1.10 and restart Home Assistant.
-4. Verify customized cleaning and the configured room profiles.
-5. Test a single-room start within the allowed cleaning window.
-6. Inspect the Last start error sensor and Dreame cleaning history if the start fails.
-7. Enable automatic dispatch after confirming correct operation.
+1. Disable automatic dispatch and resolve any active batches.
+2. Back up Home Assistant and install v0.1.11.
+3. Restart Home Assistant and check the room profiles and per-robot options.
+4. Perform a single-room cleaning within the allowed start window and check its completion timestamps.
+5. Inspect the completion and profile diagnostics if needed before enabling automatic dispatch.
 
 ### Release Status
 

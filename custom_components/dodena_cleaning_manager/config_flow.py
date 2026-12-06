@@ -19,23 +19,29 @@ def number_selector(minimum, maximum):
         min=minimum, max=maximum, step=1, mode=selector.NumberSelectorMode.BOX))
 
 
-def profile_schema(current=None, moisture=None):
+def profile_schema(current=None, moisture=None, known=None):
     values = profiles.profile(current or {})
     def field(key):
         return vol.Optional(key) if current is None else vol.Optional(key, default=values[key])
+    def options(key, defaults):
+        if not known or key not in known:
+            return list(defaults)
+        # Preserve existing incompatible selections so the user can reset them.
+        allowed = set(known[key]) | {'inherit', values[key]}
+        return [value for value in defaults if value in allowed]
     schema = {
         field('cleaning_mode'):
-            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MODES), translation_key='room_cleaning_mode')),
+            selector.SelectSelector(selector.SelectSelectorConfig(options=options('cleaning_mode', profiles.MODES), translation_key='room_cleaning_mode')),
         field('cleaning_route'):
-            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.ROUTES), translation_key='room_cleaning_route')),
+            selector.SelectSelector(selector.SelectSelectorConfig(options=options('cleaning_route', profiles.ROUTES), translation_key='room_cleaning_route')),
         field('wetness_level'): number_selector(0, 32),
         field('cleaning_times'): number_selector(0, 3),
         field('suction_level'):
-            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.SUCTION), translation_key='room_suction_level')),
+            selector.SelectSelector(selector.SelectSelectorConfig(options=options('suction_level', profiles.SUCTION), translation_key='room_suction_level')),
         field('water_volume'):
-            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.WATER), translation_key='room_water_volume')),
+            selector.SelectSelector(selector.SelectSelectorConfig(options=options('water_volume', profiles.WATER), translation_key='room_water_volume')),
         field('custom_mopping_route'):
-            selector.SelectSelector(selector.SelectSelectorConfig(options=list(profiles.MOPPING), translation_key='room_custom_mopping_route')),
+            selector.SelectSelector(selector.SelectSelectorConfig(options=options('custom_mopping_route', profiles.MOPPING), translation_key='room_custom_mopping_route')),
     }
     # When capability is positively known, hide the redundant control only
     # if it has no configured value. Unknown or previously set values stay visible.
@@ -122,6 +128,8 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 except HomeAssistantError:
                     errors['base'] = 'configuration_busy'
         schema = {vol.Required('enabled'): bool, vol.Required('allow_urgent'): bool,
+                  vol.Optional('auto_customized', default=current['auto_customized']): bool,
+                  vol.Optional('strict_route', default=current['strict_route']): bool,
                   vol.Optional('window_enabled', default=current['window_enabled']): bool,
                   vol.Optional('window_start', default=current['window_start']): str,
                   vol.Optional('window_end', default=current['window_end']): str}
@@ -155,6 +163,45 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         except (ProfileError, ImportError, AttributeError):
             return None
         return 'numeric'
+
+    def known_profile_options(self, room):
+        """Read available options only for the verified active primary map.
+
+        A native HA form cannot update fields live; route choices are therefore
+        left open when the current Dreame mode does not match the saved mode.
+        No state or vendor setting is changed while editing.
+        """
+        robot = room.get('vacuum')
+        if not robot or type(room.get('map_id')) is not int or room.get('alternatives'):
+            return {}
+        state = self.hass.states.get(robot)
+        if (not state or state.state not in ('docked', 'idle') or
+                state.attributes.get('selected_map_id') != room['map_id']):
+            return {}
+        adapter = RoomProfiles(self.hass)
+        result = {}
+        try:
+            mode = adapter.current_mode(robot, room['segment'])
+        except (ProfileError, ImportError, AttributeError):
+            return {}
+        for field in ('cleaning_mode', 'suction_level', 'cleaning_route', 'custom_mopping_route'):
+            if field != 'cleaning_mode' and room.get('cleaning_mode', 'inherit') not in ('inherit', mode):
+                continue
+            try:
+                entity = adapter.entity(robot, room['segment'], field)
+                value = self.hass.states.get(entity)
+            except (ProfileError, ImportError, AttributeError):
+                continue
+            if not value:
+                continue
+            options = value.attributes.get('options')
+            if (value.state not in ('unknown', 'unavailable') and isinstance(options, (list, tuple))
+                    and any(option not in ('unknown', 'unavailable') for option in options)):
+                result[field] = options
+            elif (field == 'cleaning_route' and mode in ('sweeping', 'sweeping_and_mopping', 'mopping_after_sweeping')
+                  and value.state == 'unavailable' and options in (['unavailable'], ('unavailable',))):
+                result[field] = []
+        return result
 
     def current_interval(self, key):
         """Read the same persistent value used by the room Number entity."""
@@ -498,6 +545,14 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             try:
                 candidate = {**old, **{k: user_input[k] for k in profiles.DEFAULTS if k in user_input}}
                 profiles.profile(candidate)
+                if (robot, segment) == (old.get('vacuum'), old.get('segment')):
+                    known = self.known_profile_options(candidate)
+                    for field, offered in known.items():
+                        value = candidate.get(field, profiles.DEFAULTS[field])
+                        if (value != profiles.DEFAULTS[field]
+                                and value != old.get(field, profiles.DEFAULTS[field])
+                                and value not in offered):
+                            raise ValueError(f'Unsupported room option: {field}')
             except ValueError:
                 errors['base'] = 'invalid_profile'
             else:
@@ -560,7 +615,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Required('interval_hours', default=self.current_interval(key)): number_selector(0, 720),
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
             vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720),
-            **profile_schema(old, self.moisture_control(old)), **interval_schema(old)})
+            **profile_schema(old, self.moisture_control(old), self.known_profile_options(old)), **interval_schema(old)})
         suggested = {'area': 0, 'max_wait_hours': 0, **old, **profiles.profile(old), 'interval_hours': self.current_interval(key)}
         suggested.update({f'{task}_interval_hours': value for task, value in separate_intervals(old).items()})
         suggested.update(user_input or {})

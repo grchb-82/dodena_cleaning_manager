@@ -2,7 +2,8 @@
 
 Dreame room entities are shared between maps. The coordinator's guard must
 confirm the assigned map and robot availability before every write and start.
-No global settings are changed and no unverified fallback is attempted.
+Optional customized-cleaning activation is explicit and verified.
+No unverified fallback is attempted.
 """
 import asyncio
 import math
@@ -14,11 +15,15 @@ class ProfileError(RuntimeError):
     """Requested settings cannot be confirmed."""
 
 
-class SettingUnavailable(ProfileError):
+class RoomSettingError(ProfileError):
+    """An identifiable room-level problem that may be isolated."""
+
+
+class SettingUnavailable(RoomSettingError):
     """A registered property is not currently available."""
 
 
-class MissingRoomEntity(ProfileError):
+class MissingRoomEntity(RoomSettingError):
     """No registry entry exists for this room property."""
 
 
@@ -44,28 +49,21 @@ class RoomProfiles:
             # Never infer a writable target from a user-renamable entity ID.
             if pattern.search(unique):
                 if getattr(entry, 'disabled_by', None) is not None:
-                    raise ProfileError(f'Room entity disabled: {entry.entity_id}')
+                    raise RoomSettingError(f'Room entity disabled: {entry.entity_id}')
                 matches.append(entry.entity_id)
         if not matches:
             raise MissingRoomEntity(f'Missing room entity: {segment}/{field}')
         if len(matches) != 1:
-            raise ProfileError(f'Ambiguous room entity: {segment}/{field}')
+            raise RoomSettingError(f'Ambiguous room entity: {segment}/{field}')
         return matches[0]
 
-    def customized(self, robot):
-        """Use the vacuum attribute or its verified device-local switch.
-
-        Conflicting reports fail closed. Never change the global switch.
-        """
+    def customized_switch(self, robot):
+        """Resolve the exact registry-owned global switch, never a guessed ID."""
         from homeassistant.helpers import entity_registry as er
-        state = self.hass.states.get(robot)
-        if not state or state.state in ('unknown', 'unavailable'):
-            return False
-        attribute = state.attributes.get('customized_cleaning')
         registry = er.async_get(self.hass)
         owner = registry.async_get(robot)
         if not owner or owner.platform != 'dreame_vacuum' or not owner.device_id:
-            return False
+            raise ProfileError('Robot registry identity unavailable')
         switches = []
         for entry in er.async_entries_for_device(registry, owner.device_id):
             if (entry.platform != owner.platform or entry.config_entry_id != owner.config_entry_id
@@ -74,14 +72,89 @@ class RoomProfiles:
             unique = str(getattr(entry, 'unique_id', ''))
             if (getattr(entry, 'translation_key', None) == 'customized_cleaning'
                     or unique.endswith('_customized_cleaning')) and '_room_' not in unique:
+                if getattr(entry, 'disabled_by', None) is not None:
+                    raise ProfileError('Customized cleaning switch disabled')
                 switches.append(entry.entity_id)
         if len(switches) > 1:
+            raise ProfileError('Ambiguous customized cleaning switch')
+        return switches[0] if switches else None
+
+    def customized(self, robot):
+        """Conflicting reports fail closed."""
+        state = self.hass.states.get(robot)
+        if not state or state.state in ('unknown', 'unavailable'):
             return False
-        if switches:
-            switch = self.hass.states.get(switches[0])
+        attribute = state.attributes.get('customized_cleaning')
+        try:
+            entity = self.customized_switch(robot)
+        except ProfileError:
+            return False
+        if entity:
+            switch = self.hass.states.get(entity)
             if switch and switch.state in ('on', 'off'):
                 return switch.state == 'on' and attribute is not False
         return attribute is True
+
+    async def ensure_customized(self, robot, guard):
+        """Called only when the robot policy explicitly permits activation."""
+        if not guard():
+            raise ProfileError('Dispatch guard failed before customized cleaning activation')
+        if self.customized(robot):
+            return
+        entity = self.customized_switch(robot)
+        switch = self.hass.states.get(entity) if entity else None
+        state = self.hass.states.get(robot)
+        if (not switch or switch.state != 'off' or not state
+                or state.attributes.get('customized_cleaning') is True
+                or not self.hass.services.has_service('switch', 'turn_on')):
+            raise ProfileError('Customized cleaning cannot be safely activated')
+        if not guard() or self.customized_switch(robot) != entity:
+            raise ProfileError('Customized cleaning switch identity changed')
+        await self.hass.services.async_call('switch', 'turn_on', {'entity_id': entity}, blocking=True)
+        for attempt in range(10):
+            if not guard() or self.customized_switch(robot) != entity:
+                raise ProfileError('Dispatch guard failed during customized cleaning activation')
+            if self.customized(robot):
+                return
+            if attempt < 9:
+                await asyncio.sleep(0.5)
+        raise ProfileError('Customized cleaning activation not confirmed')
+
+    def current_mode(self, robot, segment):
+        try:
+            entity = self.entity(robot, segment, 'cleaning_mode')
+        except MissingRoomEntity:
+            return None
+        state = self.hass.states.get(entity)
+        return state.state if state else None
+
+    def route_inapplicable(self, robot, room, entity):
+        """Dreame's room route can be explicitly unavailable outside mopping.
+
+        Only omit an optional route for a positively confirmed non-mop mode
+        and the vendor's exact unavailable-options sentinel. Unknown states,
+        missing/disabled entities and other parameters remain hard failures.
+        """
+        if room.get('_strict_route'):
+            return False
+        actual = self.current_mode(robot, room['segment'])
+        wanted = room.get('cleaning_mode', 'inherit')
+        state = self.hass.states.get(entity)
+        return (actual in ('sweeping', 'sweeping_and_mopping', 'mopping_after_sweeping')
+                and wanted in ('inherit', actual) and state is not None
+                and state.state == 'unavailable'
+                and state.attributes.get('options') in (['unavailable'], ('unavailable',)))
+
+    def route_warnings(self, robot, rooms):
+        result = []
+        for room in rooms:
+            value = explicit(room).get('cleaning_route')
+            if value is not None:
+                entity = self.entity(robot, room['segment'], 'cleaning_route')
+                if self.route_inapplicable(robot, room, entity):
+                    result.append({'segment': room['segment'], 'field': 'cleaning_route',
+                                   'requested': value, 'reason': 'route_not_applicable'})
+        return result
 
     def check_value(self, entity, field, value):
         state = self.hass.states.get(entity)
@@ -97,13 +170,13 @@ class RoomProfiles:
                     raise ValueError
                 return float(state.state) == value
             except (KeyError, ValueError, TypeError, OverflowError) as exc:
-                raise ProfileError(f'Invalid moisture range: {entity}') from exc
+                raise RoomSettingError(f'Invalid moisture range: {entity}') from exc
         options = state.attributes.get('options')
         if not isinstance(options, (list, tuple)) or not options or all(
                 option in ('unknown', 'unavailable') for option in options):
             raise SettingUnavailable(f'Room setting options unavailable: {entity}')
         if value not in options:
-            raise ProfileError(f'Unsupported room option: {entity}/{value}; options={options}')
+            raise RoomSettingError(f'Unsupported room option: {entity}/{value}; options={options}')
         return state.state == value
 
     def plan(self, robot, rooms, *, allow_mode_transition=False):
@@ -138,6 +211,14 @@ class RoomProfiles:
                     field = 'mop_pad_humidity'
                     value = {'low': 'slightly_dry', 'medium': 'moist', 'high': 'wet'}[value]
                     entity = self.entity(robot, room['segment'], field)
+                if (field == 'cleaning_route' and not changing_mode
+                        and self.route_inapplicable(robot, room, entity)):
+                    continue
+                # Route options can change with the selected mode. Validate
+                # against the new options only after that mode is confirmed.
+                if field == 'cleaning_route' and allow_mode_transition and changing_mode:
+                    result.append((entity, field, value, room['segment']))
+                    continue
                 try:
                     matches = self.check_value(entity, field, value)
                 except SettingUnavailable:
@@ -170,10 +251,16 @@ class RoomProfiles:
         if not guard():
             raise ProfileError('Dispatch guard failed')
         plan = self.plan(robot, rooms, allow_mode_transition=True)
-        for entity, field, value, _ in plan:
+        by_segment = {room['segment']: room for room in rooms}
+        omitted = set()
+        for entity, field, value, segment in plan:
             domain, service, _ = self.action(field)
+            room = by_segment[segment]
+            wanted = room.get('cleaning_mode', 'inherit')
+            changing_route = (field == 'cleaning_route' and wanted != 'inherit'
+                              and self.current_mode(robot, segment) != wanted)
             try:
-                matches = self.check_value(entity, field, value)
+                matches = False if changing_route else self.check_value(entity, field, value)
             except SettingUnavailable:
                 # Only deferred controls can reach this point.
                 matches = False
@@ -184,6 +271,9 @@ class RoomProfiles:
                 raise ProfileError('Dispatch guard failed during profile preparation')
             if self.entity(robot, segment, field) != entity:
                 raise ProfileError('Room entity changed during preparation')
+            if field == 'cleaning_route' and self.route_inapplicable(robot, by_segment[segment], entity):
+                omitted.add(entity)
+                continue
             # Wait for the coordinator to expose controls unlocked by a mode
             # change. No write is allowed until range/options are confirmed.
             for attempt in range(10):
@@ -215,6 +305,8 @@ class RoomProfiles:
                     pass
                 await asyncio.sleep(0.5)
             else:
-                raise ProfileError(f'Room setting not confirmed: {entity}')
-        if not guard() or self.plan(robot, rooms) != plan or not self.confirmed(robot, rooms):
+                raise RoomSettingError(f'Room setting not confirmed: {entity}')
+        expected = [item for item in plan if item[0] not in omitted]
+        if not guard() or self.plan(robot, rooms) != expected or not self.confirmed(robot, rooms):
             raise ProfileError('Final profile verification failed')
+        return {'warnings': self.route_warnings(robot, rooms), 'signature': expected}

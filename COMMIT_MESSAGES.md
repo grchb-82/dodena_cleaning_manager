@@ -1,16 +1,20 @@
-# Commit message – v0.1.10
+# Commit message
 
 ## Title
 
-v0.1.10 – Room Cleaning Reliability and Dispatch Diagnostics
+v0.1.11 – Reliable Room Completion and Adaptive Dreame Profiles
 
 ## Extended description
 
-- Fix room profile preparation when a cleaning mode change unlocks dependent controls.
-- Recognize customized cleaning through the verified robot switch when the vacuum attribute is missing.
-- Improve verification of room settings and report unavailable or unsupported options.
-- Validate segment requests before dispatch and reject invalid room identifiers.
-- Correlate cleaning history with the actual command time and Dreame's timestamp precision.
-- Observe robot state changes and reject non-room cleaning evidence.
-- Handle unknown and malformed room timestamps without interrupting interval scheduling.
-- Add a persistent Last start error sensor with per-robot dispatch details.
+- Resume verified room-cleaning evidence after integration reloads and restarts.
+- Correlate fresh room-cleaning history, counter increments and completion events.
+- Recognize completed single-room requests without explicit completed segment telemetry.
+- Preserve unresolved and blocked requests without duplicate dispatch.
+- Record correlated completion times and refresh explicit room request timestamps.
+- Adapt room profile options to available Dreame controls and cleaning modes.
+- Support intensive and deep cleaning routes.
+- Report inapplicable optional routes and allow strict route enforcement.
+- Isolate identified room-specific preparation failures from executable batch members.
+- Add optional customized cleaning activation with verified device feedback.
+- Add persistent completion diagnostics and profile warnings with German messages.
+- Separate development and diagnostic materials from the distribution repository.

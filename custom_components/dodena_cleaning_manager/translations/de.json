@@ -54,7 +54,8 @@
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
           "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
           "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
-          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden.",
+          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt."
         }
       },
       "room": {
@@ -103,12 +104,16 @@
           "lookahead_hours": "Vorausschau (h, 0 = aus)",
           "window_enabled": "Reinigungszeitfenster aktivieren",
           "window_start": "Beginn (HH:MM)",
-          "window_end": "Ende (HH:MM)"
+          "window_end": "Ende (HH:MM)",
+          "auto_customized": "Individuelle Raumreinigung automatisch aktivieren",
+          "strict_route": "Nicht verfügbare Reinigungsroute als Fehler behandeln"
         },
         "data_description": {
           "window_enabled": "Gilt auch für manuelle Starts. Laufende Reinigung wird nicht abgebrochen.",
           "window_start": "Lokale HA-Zeit; über Mitternacht möglich.",
-          "window_end": "Endzeit exklusiv; bei aktivem Fenster muss sie vom Beginn abweichen."
+          "window_end": "Endzeit exklusiv; bei aktivem Fenster muss sie vom Beginn abweichen.",
+          "auto_customized": "Optional: Schaltet den zugehörigen Dreame-Schalter ein und überprüft die Aktivierung.",
+          "strict_route": "Aus: Eine ausdrücklich nicht verfügbare Route wird bei bestätigtem Nicht-Wischmodus mit Warnung ausgelassen. Ein: Auftrag für diesen Raum bleibt wartend."
         }
       },
       "remove": {
@@ -161,7 +166,8 @@
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
           "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
           "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
-          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden.",
+          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt."
         }
       },
       "import_area": {
@@ -231,6 +237,12 @@
       },
       "last_mop": {
         "name": "Letztes bestätigtes Wischen"
+      },
+      "last_completion_error": {
+        "name": "Letzter Abschlussfehler"
+      },
+      "profile_warning": {
+        "name": "Profilhinweise"
       }
     },
     "binary_sensor": {
@@ -292,7 +304,9 @@
       "options": {
         "inherit": "Dreame-Einstellung übernehmen",
         "quick": "Schnell",
-        "standard": "Normal"
+        "standard": "Standard",
+        "intensive": "Intensiv",
+        "deep": "Tief"
       }
     },
     "room_suction_level": {
@@ -300,7 +314,7 @@
         "inherit": "Dreame übernehmen",
         "quiet": "Leise",
         "standard": "Standard",
-        "strong": "Stark",
+        "strong": "Max (Stark)",
         "turbo": "Turbo"
       }
     },

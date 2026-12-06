@@ -54,7 +54,8 @@
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
           "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
           "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
-          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown.",
+          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy."
         }
       },
       "room": {
@@ -103,12 +104,16 @@
           "lookahead_hours": "Lookahead (h, 0 = off)",
           "window_enabled": "Enable cleaning start window",
           "window_start": "Start (HH:MM)",
-          "window_end": "End (HH:MM)"
+          "window_end": "End (HH:MM)",
+          "auto_customized": "Automatically enable customized cleaning",
+          "strict_route": "Require an available cleaning route"
         },
         "data_description": {
           "window_enabled": "Applies to manual starts as well. Does not stop an ongoing cleaning.",
           "window_start": "Local HA time; overnight windows supported.",
-          "window_end": "End is exclusive; must differ from start when enabled."
+          "window_end": "End is exclusive; must differ from start when enabled.",
+          "auto_customized": "Optional: enable the verified Dreame switch and confirm activation.",
+          "strict_route": "Off: omit an explicitly unavailable route with a warning in a confirmed non-mop-only mode. On: keep the room queued."
         }
       },
       "remove": {
@@ -161,7 +166,8 @@
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
           "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
           "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
-          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown.",
+          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy."
         }
       },
       "import_area": {
@@ -231,6 +237,12 @@
       },
       "last_mop": {
         "name": "Last confirmed mopping"
+      },
+      "last_completion_error": {
+        "name": "Last completion error"
+      },
+      "profile_warning": {
+        "name": "Profile warnings"
       }
     },
     "binary_sensor": {
@@ -292,7 +304,9 @@
       "options": {
         "inherit": "Inherit Dreame setting",
         "quick": "Quick",
-        "standard": "Standard"
+        "standard": "Standard",
+        "intensive": "Intensive",
+        "deep": "Deep"
       }
     },
     "room_suction_level": {

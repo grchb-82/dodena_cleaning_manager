@@ -1,0 +1,64 @@
+"""Readable diagnostics alongside stable machine-readable error codes."""
+
+GERMAN = {
+    'profile_preparation_failed': 'Raumprofil konnte nicht vorbereitet werden.',
+    'profile_rooms_excluded': 'Nicht ausführbare Räume bleiben in der Warteliste.',
+    'profile_not_confirmed': 'Raumparameter wurden nicht bestätigt.',
+    'profile_timeout': 'Zeitüberschreitung bei der Profilvorbereitung.',
+    'route_not_applicable': 'Reinigungsroute ist in diesem Modus nicht verfügbar und wurde ausgelassen.',
+    'robot_not_ready': 'Roboter ist nicht startbereit.',
+    'map_mismatch': 'Aktive Karte oder Raumzuordnung stimmt nicht überein.',
+    'outside_window': 'Das erlaubte Reinigungszeitfenster ist geschlossen.',
+    'dispatch_minute_expired': 'Die automatische Versandminute ist abgelaufen.',
+    'telemetry_changed': 'Roboterdaten haben sich während der Vorbereitung verändert.',
+    'dispatch_uncertain': 'Befehlsversand unklar; manuelle Prüfung erforderlich.',
+    'invalid_segments': 'Ungültige Raumsegment-IDs.',
+    'invalid_profile': 'Ungültiges Raumprofil.',
+    'invalid_policy': 'Ungültige Sammelregeln.',
+    'duplicate_mapping': 'Mehrdeutige Raumzuordnung.',
+    'no_assignment': 'Kein Roboter zugeordnet.',
+    'configuration_changed': 'Konfiguration wurde während der Vorbereitung geändert.',
+    'home_assistant_stopping': 'Home Assistant wird beendet.',
+    'guard_failed': 'Sicherheitsprüfung vor dem Start fehlgeschlagen.',
+    'restart_during_batch': 'Startnachweis nach Neustart fehlt oder war bereits ungültig; manuell prüfen.',
+    'recovery_pending': 'Gespeicherte Auftragsnachweise werden nach dem Neustart abgeglichen.',
+    'waiting_for_telemetry': 'Warte auf verfügbare Roboterdaten.',
+    'waiting_for_fresh_history': 'Warte auf einen neuen passenden Reinigungsverlauf.',
+    'waiting_for_completed_task_status': 'Warte auf den Abschlussstatus des Roboters.',
+    'no_usable_baseline': 'Vor dem Start waren keine eindeutigen Vergleichsdaten verfügbar.',
+    'map_counter_or_availability_changed': 'Karte oder Reinigungszähler passen nicht zum Auftrag.',
+    'non_room_task': 'Eine andere Reinigungsart wurde beobachtet.',
+    'non_room_history': 'Der Reinigungsverlauf enthält keine Raumreinigung.',
+    'different_active_segments': 'Aktive Räume stimmen nicht mit dem Auftrag überein.',
+    'unexpected_room_result': 'Abschlussdaten enthalten unerwartete Räume.',
+    'ambiguous_history': 'Mehrere neue Reinigungseinträge; Zuordnung nicht eindeutig.',
+    'missing_history_task_type': 'Reinigungsart im Verlauf fehlt.',
+    'no_observed_matching_start': 'Kein passender Reinigungsstart beobachtet.',
+    'invalid_history_result': 'Ungültiger Abschlussstatus im Reinigungsverlauf.',
+    'history_map_mismatch': 'Karte des Reinigungsverlaufs stimmt nicht überein.',
+    'invalid_blocked_rooms': 'Angaben zu blockierten Räumen sind ungültig.',
+    'unexpected_blocked_rooms': 'Blockierte Räume passen nicht zum Auftrag.',
+    'insufficient_room_evidence': 'Abschluss nicht für alle Räume nachweisbar; bitte manuell prüfen.',
+    'interrupted_or_error': 'Reinigung unterbrochen oder Roboter meldet einen Fehler.',
+    'conflicting_completion_event': 'Widersprüchliche Abschlussereignisse.',
+    'invalid_evidence': 'Gespeicherte Auftragsnachweise sind ungültig; manuell prüfen.',
+    'invalid_command_timestamp': 'Ungültiger Zeitpunkt des Reinigungsbefehls.',
+    'future_history_timestamp': 'Zeitstempel des Reinigungsverlaufs liegt in der Zukunft.',
+}
+
+
+def describe(issue, language):
+    code = issue.get('code', '')
+    detail = issue.get('detail', '')
+    if not str(language).lower().startswith('de'):
+        return detail or code.replace('_', ' ').capitalize()
+    if code == 'profile_preparation_failed':
+        if 'Enable Dreame customized cleaning' in detail:
+            return 'Individuelle Raumreinigung in Dreame einschalten.'
+        if 'Room setting unavailable' in detail:
+            return 'Die gewünschte Raumeinstellung ist derzeit nicht verfügbar.'
+        if 'Unsupported room option' in detail:
+            return 'Der Roboter unterstützt die gewünschte Option in diesem Modus nicht.'
+        if 'Missing room entity' in detail:
+            return 'Die erforderliche Dreame-Raumentität fehlt.'
+    return GERMAN.get(code, code.replace('_', ' '))

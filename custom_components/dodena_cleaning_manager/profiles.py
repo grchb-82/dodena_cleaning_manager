@@ -4,7 +4,7 @@ from .optimizer import integer
 from . import model
 
 MODES = ('inherit', 'sweeping', 'sweeping_and_mopping', 'mopping', 'mopping_after_sweeping')
-ROUTES = ('inherit', 'quick', 'standard')
+ROUTES = ('inherit', 'quick', 'standard', 'intensive', 'deep')
 SUCTION = ('inherit', 'quiet', 'standard', 'strong', 'turbo')
 WATER = ('inherit', 'low', 'medium', 'high')
 MOPPING = ('inherit', 'off', 'standard', 'intensive', 'deep')
