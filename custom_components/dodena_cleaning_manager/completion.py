@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import math
 import re
+from . import room_results
 
 
 def segment_set(value):
@@ -228,6 +229,9 @@ def evaluate(batch, snapshot, now=None):
     correlation additionally requires a recorded command and positive measures.
     """
     evidence = batch.get('evidence')
+    # Never reuse candidate outcomes from an earlier observation.
+    if isinstance(evidence, dict):
+        evidence.pop('room_outcomes', None)
     if not evidence or batch.get('status') != 'sent':
         return None
     if not isinstance(evidence, dict):
@@ -324,12 +328,19 @@ def evaluate(batch, snapshot, now=None):
         evidence['review'] = 'invalid_blocked_rooms'
         return None
     blocked_ids = set()
+    reasons = {}
     for key in blocked:
         if (not isinstance(key, str) or len(key) > 3 or not key.isascii()
                 or not key.isdecimal() or not 1 <= int(key) <= 255):
             evidence['review'] = 'invalid_blocked_rooms'
             return None
-        blocked_ids.add(int(key))
+        segment = int(key)
+        if segment in blocked_ids:
+            evidence['review'] = 'invalid_blocked_rooms'
+            return None
+        blocked_ids.add(segment)
+        reason = blocked[key]
+        reasons[segment] = reason[:240] if isinstance(reason, str) and reason.strip() else 'Blocked'
     if not blocked_ids <= requested:
         evidence.update(invalid=True, review='unexpected_blocked_rooms')
         return None
@@ -346,6 +357,13 @@ def evaluate(batch, snapshot, now=None):
     if row.get('interrupt_reason') or snapshot.get('error') not in (None, 'no_error'):
         if successful or failed != requested:
             evidence['review'] = 'interrupted_or_error'
+            if now is not None and recorded_segment_command(batch):
+                at = confirmation_time(snapshot, row, now)
+                outcomes = room_results.outcomes(batch, set(), failed, reasons, at)
+                if any(batch.get('settled', {}).get(key, {}).get('result') == 'success' for key in outcomes):
+                    evidence.update(invalid=True, review='conflicting_room_outcome')
+                    return None
+                evidence['room_outcomes'] = outcomes
             return None
     if group_event:
         successful = requested - failed
@@ -353,6 +371,21 @@ def evaluate(batch, snapshot, now=None):
     if not successful and history_confirms_single(batch, snapshot, row, requested, failed, now):
         successful = requested.copy()
         evidence['confirmation_source'] = 'single_room_history'
+    # Keep explicit failures even if other rooms cannot yet be confirmed.
+    # Positive observations are accepted only on an otherwise successful run.
+    if now is not None and recorded_segment_command(batch):
+        at = confirmation_time(snapshot, row, now,
+                               evidence['completed_event']['at'] if group_event else None)
+        evidence['room_outcomes'] = room_results.outcomes(
+            batch, successful if row['completed'] else set(), failed, reasons, at)
+        # A later contradictory observation must never settle or replay a
+        # previously committed result. Keep the unresolved reservation for review.
+        for key, outcome in evidence['room_outcomes'].items():
+            previous = batch.get('settled', {}).get(key)
+            if previous and previous['result'] != outcome['result']:
+                evidence.pop('room_outcomes', None)
+                evidence.update(invalid=True, review='conflicting_room_outcome')
+                return None
     # Every room must have positive completion or explicit failure evidence.
     # A globally aborted run can be retried if every room is explicitly failed.
     if successful | failed != requested or (successful and not row['completed']):

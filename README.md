@@ -1,6 +1,48 @@
 # DODENA Cleaning Manager
 
-Version **0.1.11 – Neustartsichere Abschlusserkennung und adaptive Raumprofile (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.12 – Raumzeitfenster, Reinigungsergebnisse und Wiederholungssteuerung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## Raumzeitfenster und Wiederholungen
+
+Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren → **Raumzeitfenster und Wiederholungen** → Raum auswählen.
+
+| Einstellung | Standard | Bedeutung |
+|---|---|---|
+| Zeitfenster berücksichtigen | Aus | Aus = keine individuelle zeitliche Einschränkung (24 h, sofern Roboterfenster offen) |
+| Zeitplan | täglich 08:00–22:00 | Mehrere Zeitbereiche pro Tag und Wochentagsregeln |
+| Einzelraum-Sofortstart darf Raumzeitfenster übergehen | Aus | Nur explizite Einzelraum-Sofortreinigung; Roboterfenster und Wiederholungswartezeit gelten weiterhin |
+| Wartezeit nach Fehlversuch | 120 min | 0 = aus; 1–10.080 Minuten |
+| Benachrichtigung nach Fehlversuchen | 0 | 0 = aus; 1–100 aufeinanderfolgende Fehler |
+
+Der Zeitplan wird in einem mehrzeiligen Eingabefeld gepflegt. Beispiel:
+
+```text
+täglich 08:00-12:00, 14:00-21:00
+sa 10:00-18:00
+so aus
+```
+
+Erlaubt sind `täglich` bzw. `daily` und `mo`, `di`, `mi`, `do`, `fr`, `sa`, `so` bzw. `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Pro Zeile steht ein Tag oder die tägliche Grundregel. Ein Wochentag überschreibt die Grundregel, `aus`/`off` sperrt seine eigenen Startfenster. Ohne tägliche Grundregel sind nicht aufgeführte Wochentage gesperrt. Ein Übernachtfenster wie `fr 22:00-02:00` beginnt am Freitag und reicht bis Samstag 02:00, auch wenn am Samstag keine eigenen Fenster geöffnet sind. Beginn inklusive, Ende exklusiv; gleiche Zeiten sind unzulässig. Mehrere Bereiche werden durch Kommas getrennt. Es gilt die HA-Zeitzone.
+
+Fällige Räume werden auch außerhalb ihrer Fenster in die Warteliste aufgenommen. Gesperrte Räume zählen nicht zu den ausführbaren Räumen und werden nicht vorgezogen. Der Roboter darf nur starten, wenn sowohl sein Fenster als auch alle beteiligten Raumfenster geöffnet sind. Ein Fenster beschränkt den Start des Sammelauftrags, nicht den tatsächlichen Zeitpunkt des Betretens eines Raums oder die Beendigung der Reinigung. Schließt sich ein Fenster während der Vorbereitung, wird der noch nicht gesendete Auftrag sicher zurückgestellt. Der automatische Versand findet weiterhin zur regulären Prüfung XX:30 statt. Die Wartefrist nach einem Fehlversuch gilt auch für manuelle Starts. Die Wartelistenattribute `room_window_enabled`, `room_timing_allowed` und gegebenenfalls `retry_not_before` zeigen die individuelle zeitliche Freigabe.
+
+## Reinigungsergebnisse pro Raum
+
+| Sensor | Bedeutung |
+|---|---|
+| Letztes Reinigungsergebnis | `success` oder `failed`; unbekannt bis zum ersten bestätigten Ergebnis |
+| Letzter Reinigungsfehler | `blocked_by_door`, `blocked_by_obstacle`, `blocked`, `skipped`, `manual_not_confirmed` oder `not_completed`; bleibt nach Erfolg als historische Information erhalten |
+| Letzter fehlgeschlagener Versuch | Korrelierter Zeitpunkt des zuletzt festgestellten Fehlversuchs |
+| Aufeinanderfolgende Fehlversuche | Anzahl fehlgeschlagener Versuche seit der letzten bestätigten erfolgreichen Reinigung; Attribut `threshold_reached` für Automationen |
+| Frühester Wiederholungsversuch | Zeitstempel ab dem ein erneuter Start grundsätzlich möglich ist; bei keinem aktiven Fehlerintervall unbekannt |
+
+Die Ergebnisattribute enthalten den technischen Fehlercode, die Originalmeldung (soweit verfügbar), eine lesbare Beschreibung, den Zeitpunkt und die Quelle (`dreame` oder `manual`). Ein fehlgeschlagener Start vor dem eigentlichen Reinigungsbefehl zählt nicht als physischer Fehlversuch. Eine manuelle Nichtbestätigung zählt als fehlgeschlagener bzw. nicht bestätigter Versuch. Ein erfolgreicher Abschluss setzt die Fehlversuchsserie zurück, löscht aber nicht die letzte historische Fehlermeldung. Historische Reinigungen werden nicht rückwirkend importiert.
+
+Nach sicherer Korrelation können einzelne positive und negative Raumergebnisse verbucht werden, auch wenn andere Ergebnisse unklar bleiben. Nicht bestätigte Räume bleiben zur manuellen Prüfung offen. Explizit blockierte oder übersprungene Räume werden erneut eingeplant, behalten ihre bisherige Wartezeit und bekommen eine Wiederholungswartezeit. Der ursprüngliche Sammelauftrag bleibt bis zur Klärung seiner verbleibenden Räume reserviert, um Doppelstarts und mehrdeutige Korrelation zu verhindern. Bereits verbuchte Ergebnisse werden bei erneuter Auswertung nicht wiederholt. Bei widersprüchlichen späteren Ergebnissen bleibt der Restauftrag zur Prüfung offen; eine vorherige Bestätigung wird nicht stillschweigend geändert.
+
+Für die manuelle Auflösung `resolve_batch` werden nur die noch unbestätigten erfolgreichen Raum-IDs angegeben. Bereits verbuchte Ergebnisse bleiben bestehen; ein bereits als fehlgeschlagen verbuchter Raum kann nicht nachträglich als erfolgreich angegeben werden.
+
+Bei aktivierter Fehlerschwelle wird beim Erreichen der Schwelle eine persistente Home-Assistant-Benachrichtigung erstellt. Pro Fehlversuchsserie wird die Schwelle nur einmal gemeldet; nach einem Erfolg kann erneut eine Benachrichtigung ausgelöst werden. Benachrichtigungsfehler verändern die verbuchten Ergebnisse nicht. Für Push-Benachrichtigungen kann eine eigene HA-Automation den Fehlversuchssensor verwenden.
 
 ## Branding
 
@@ -12,7 +54,7 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update auf 0.1.11
+### Update auf 0.1.12
 
 Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. Im Cleaning Manager zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
 
@@ -57,7 +99,7 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 - Status und Aufträge liegen in `.storage/dodena_cleaning_manager.<entry_id>`; vor einem Befehl wird der aktive Sammelauftrag gespeichert. Bei Neustart während des Sendens oder einem unklaren Fehler bleibt der Auftrag gesperrt, statt blind erneut zu starten. Entfernen der Integration löscht den Speicher. Es wird keine Migration alter Helfer vorgenommen.
 - Ein angenommener Befehl, Rückkehr zur Station oder Zustand `idle` gilt nicht als Reinigungsnachweis. Die automatische Auswertung nutzt korrelierte Segmentdaten, Reinigungszähler, Historie und ggf. Dreame-Abschlussereignisse. Bereits eindeutig zugeordnete, gesendete Aufträge können nach einem Neustart weiter überwacht werden. Bei fehlendem Startnachweis, widersprüchlicher Historie oder ungültiger Korrelation bleibt eine manuelle Bestätigung erforderlich. Ohne Bestätigung wird der jeweilige Roboter nicht erneut eingeplant. Bei nicht erreichbarem Roboter bleibt der Auftrag gesperrt; nach Wiederherstellung und sicherem Stillstand kann er aufgelöst werden.
 - Explizit konfigurierte Raumprofile werden vor dem Start über Dreame-Raumentitäten angewendet. Keine Raumbelegungslogik und keine automatische Kartenumschaltung. Nur die ausdrücklich erlaubte Aktivierung der individuellen Raumreinigung kann eine globale Einstellung ändern. Andere Automationen können parallel Roboterbefehle senden; diese Integration koordiniert nur eigene Aufträge.
-- Raumgeräte enthalten fünf Zeitstempel (Anforderung, Reinigung, Stornierung, Saugen, Wischen), drei Binärsensoren, einen allgemeinen Intervallregler, drei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
+- Raumgeräte enthalten Zeitstempel für Anforderung, Reinigung, Stornierung, Saugen, Wischen und Fehlversuche, Ergebnissensoren und den frühesten Wiederholungsversuch sowie drei Binärsensoren, einen allgemeinen Intervallregler, drei Schaltflächen und einen Pausenschalter. Zentral: Warteschlange mit Raum-IDs, aktive Sammelaufträge mit Batch-ID, Status und vorhandenen Beobachtungsdaten, Versandschalter, Roboterfähigkeiten mit lesenden Diagnosedaten. Fälligkeit wird mindestens beim stündlichen Prüftermin und bei jeder Datenänderung aktualisiert.
 - Raum-IDs bleiben bei Umbenennung stabil. Die Roboter-/Segmentzuordnung eines aktiven Raums lässt sich erst nach Auflösung des Auftrags ändern. Vor Änderungen der Zuordnung den Sammelversand ausschalten und aktive Aufträge abschließen. Räume ohne wartende oder laufende Aufträge können gelöscht werden. Mit dem Raumschalter lässt sich ein Raum pausieren, ohne seine Zuordnung oder Warteschlange zu verlieren.
 
 ## Flexible Raumverwaltung
@@ -120,7 +162,7 @@ Referenzen: https://dv.tasshack.com/guide/entities/room-entities ; https://githu
 - Raumprofile aus vorhandenen Shortcuts werden lesend angezeigt (keine Zonenkoordinaten, keine automatische Anwendung und keine Änderung von Shortcut-Einstellungen). Kein Start von Shortcuts. Der Segmentbefehl nutzt die aktuellen Dreame-Einstellungen; explizite DODENA-Raumprofile werden seit 0.1.7 zuvor angewendet.
 - Vor Versand auf einer bestätigten numerischen Karte werden Reinigungszähler und letzter Historienzeitpunkt gespeichert, falls verfügbar und die Segmentattribute am Dock leer sind. Bei einem Konflikt vor dem Senden wird der Auftrag zurückgestellt.
 - Zweimal pro Minute (:15 und :45) werden ausschließlich lokale HA-Zustände gelesen. Für eine automatische Bestätigung muss während `cleaning` exakt die angeforderte Segmentmenge beobachtet worden sein. Zudem müssen Zähler (+1), neue zeitlich passende Historie vom Typ `Room cleaning`, Karten-ID und abschließender Auftragsstatus zusammenpassen. Bei einzelnen Räumen ist eine exakt beobachtete Segmentzuordnung zusammen mit passender positiver Historie, Zähler und Abschlussstatus ausreichend. Bei mehreren Räumen sind positive Segmentdaten oder ein eindeutig passendes Dreame-Abschlussereignis mit zusätzlicher Historienkorrelation nötig. `skipped_segments` und `blocked_rooms` haben Vorrang. Ein global als beendet gemeldeter Auftrag beweist nicht, dass alle Räume sauber sind.
-- Nur wenn für alle angeforderten Räume ein Erfolg oder expliziter Fehlschlag festgestellt wurde, wird der Sammelauftrag automatisch aufgelöst. Nicht gereinigte Räume werden mit ursprünglicher Wartezeit neu eingeplant. Bei nicht ausreichend belegten Ergebnissen bleiben alle Aufträge zur manuellen Auflösung gespeichert; beobachtete blockierte Segmente stehen, soweit eindeutig zuordenbar, in den Batch-Attributen. `last_success` nutzt bei verlässlicher Korrelation den beobachteten Abschlusszeitpunkt, sonst den Bestätigungszeitpunkt; dies ist nicht der exakte physische Endzeitpunkt jedes Raums.
+- Eindeutige Einzelergebnisse werden auch bei nur teilweise geklärten Sammelaufträgen verbucht. Nicht gereinigte Räume werden mit ursprünglicher Wartezeit neu eingeplant und bleiben bis zum Ende der ursprünglichen Reservierung gesperrt. Nicht ausreichend belegte Ergebnisse bleiben zur manuellen Auflösung offen. Der gesamte Sammelauftrag wird erst nach Klärung aller Räume freigegeben. `last_success` nutzt bei verlässlicher Korrelation den beobachteten Abschlusszeitpunkt, sonst den Bestätigungszeitpunkt; dies ist nicht der exakte physische Endzeitpunkt jedes Raums.
 - Nach einem Neustart oder einer unterbrochenen/mehrdeutigen Beobachtung wird nicht blind bestätigt oder erneut gesendet. Ein Neustart kann bei bereits verifizierter Segmentzuordnung und gültigem, gespeichertem Versandnachweis die Beobachtung fortsetzen. Bereits ungültige, unklare oder nicht verifizierte Aufträge bleiben zur manuellen Prüfung gesperrt. Parallel ausgelöste Herstellerbefehle lassen sich nicht mit einer garantierten externen Auftrags-ID unterscheiden; für den Test keine anderen Reinigungen starten.
 - Die automatische Auswertung ist bewusst konservativ. Segmentattribute können im Ruhezustand leer sein; ihre Verfügbarkeit im Betrieb hängt vom Gerät ab. Sind diese Werte auch im Betrieb nicht verfügbar, bleibt manuelle Auflösung nötig. Tatsächliche Shortcut-Profilanwendung, automatische Kartenwechsel, Raumfläche-Import und Matter sind nicht implementiert.
 

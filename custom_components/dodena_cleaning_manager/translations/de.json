@@ -21,7 +21,8 @@
           "remove": "Raum entfernen",
           "discover": "Dreame-Raum erkennen",
           "alternative_room": "Ersatzroboter verwalten",
-          "import_area": "HA-Bereich übernehmen"
+          "import_area": "HA-Bereich übernehmen",
+          "room_timing_select": "Raumzeitfenster und Wiederholungen"
         }
       },
       "edit": {
@@ -183,6 +184,29 @@
         "data": {
           "map": "Karte"
         }
+      },
+      "room_timing_select": {
+        "title": "Raum auswählen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "room_timing": {
+        "title": "Raumzeitfenster und Wiederholungen",
+        "description": "Zeitplan: je Zeile täglich oder mo, di, mi, do, fr, sa, so, gefolgt von Zeitbereichen oder aus. Beispiel: täglich 08:00-12:00, 14:00-21:00; nächste Zeile so aus. Wochentage überschreiben täglich. Übernachtfenster reichen in den Folgetag. Das Roboterzeitfenster gilt immer. Englische Kürzel sind ebenfalls möglich.",
+        "data": {
+          "room_window_enabled": "Zeitfenster berücksichtigen",
+          "room_windows": "Zeitplan (HH:MM)",
+          "room_manual_override": "Einzelraum-Sofortstart darf Raumzeitfenster übergehen",
+          "retry_minutes": "Wartezeit nach Fehlversuch (Min., 0 = aus)",
+          "failure_threshold": "Benachrichtigung nach Fehlversuchen (0 = aus)"
+        },
+        "data_description": {
+          "room_window_enabled": "Aus = keine eigene zeitliche Einschränkung.",
+          "room_manual_override": "Nur die explizite Einzelraum-Sofortaktion; Roboterfenster und Wartezeit bleiben verbindlich.",
+          "retry_minutes": "Frühester Wiederholungsversuch; regulärer Versand erfolgt zur nächsten zulässigen Sammelprüfung.",
+          "failure_threshold": "Optionale Home-Assistant-Benachrichtigung beim Erreichen der Schwelle."
+        }
       }
     },
     "error": {
@@ -200,7 +224,8 @@
       "no_segments": "Keine eindeutigen Segmente der aktiven Karte verfügbar.",
       "invalid_profile": "Ungültiges Profil: Wassermenge oder Feuchtigkeit sowie Reinigungsroute oder individuelle Wischroute auswählen, nicht beides.",
       "invalid_schedule": "Ungültiges separates Intervall; eine explizite Reinigungsart ist erforderlich.",
-      "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut."
+      "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut.",
+      "invalid_room_timing": "Ungültiger Zeitplan oder Wiederholungswert. Zeitformat HH:MM; Beginn und Ende müssen verschieden sein."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",
@@ -243,6 +268,21 @@
       },
       "profile_warning": {
         "name": "Profilhinweise"
+      },
+      "last_result": {
+        "name": "Letztes Reinigungsergebnis"
+      },
+      "last_failure": {
+        "name": "Letzter Reinigungsfehler"
+      },
+      "last_failed_attempt": {
+        "name": "Letzter fehlgeschlagener Versuch"
+      },
+      "consecutive_failures": {
+        "name": "Aufeinanderfolgende Fehlversuche"
+      },
+      "next_retry": {
+        "name": "Frühester Wiederholungsversuch"
       }
     },
     "binary_sensor": {

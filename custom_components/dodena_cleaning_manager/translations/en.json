@@ -21,7 +21,8 @@
           "remove": "Remove room",
           "discover": "Discover Dreame room",
           "alternative_room": "Manage fallback robots",
-          "import_area": "Import HA area"
+          "import_area": "Import HA area",
+          "room_timing_select": "Room windows and retries"
         }
       },
       "edit": {
@@ -183,6 +184,29 @@
         "data": {
           "map": "Map"
         }
+      },
+      "room_timing_select": {
+        "title": "Select room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "room_timing": {
+        "title": "Room windows and retries",
+        "description": "Schedule: one line per daily or mon, tue, wed, thu, fri, sat, sun followed by ranges or off. Example: daily 08:00-12:00, 14:00-21:00; next line sun off. Weekdays override daily. Overnight windows extend into the next day. Robot window always applies.",
+        "data": {
+          "room_window_enabled": "Respect room windows",
+          "room_windows": "Schedule (HH:MM)",
+          "room_manual_override": "Allow immediate single-room start outside room window",
+          "retry_minutes": "Retry delay after failure (min, 0 = off)",
+          "failure_threshold": "Notify after consecutive failures (0 = off)"
+        },
+        "data_description": {
+          "room_window_enabled": "Off = no room-specific time restriction.",
+          "room_manual_override": "Only explicit immediate single-room starts; robot window and retry delay still apply.",
+          "retry_minutes": "Earliest retry; scheduled dispatch occurs at the next eligible batch check.",
+          "failure_threshold": "Optional Home Assistant persistent notification when the threshold is reached."
+        }
       }
     },
     "error": {
@@ -200,7 +224,8 @@
       "no_segments": "No unambiguous segments on the selected map.",
       "invalid_profile": "Invalid profile: choose either water volume or wetness, and either cleaning route or custom mopping route.",
       "invalid_schedule": "Invalid separate interval; an explicit cleaning mode is required.",
-      "interval_conflict": "Interval changed while editing. Review the current value and retry."
+      "interval_conflict": "Interval changed while editing. Review the current value and retry.",
+      "invalid_room_timing": "Invalid schedule or retry value. Use HH:MM; start and end must differ."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
@@ -243,6 +268,21 @@
       },
       "profile_warning": {
         "name": "Profile warnings"
+      },
+      "last_result": {
+        "name": "Last cleaning result"
+      },
+      "last_failure": {
+        "name": "Last cleaning failure"
+      },
+      "last_failed_attempt": {
+        "name": "Last failed attempt"
+      },
+      "consecutive_failures": {
+        "name": "Consecutive failures"
+      },
+      "next_retry": {
+        "name": "Earliest retry"
       }
     },
     "binary_sensor": {

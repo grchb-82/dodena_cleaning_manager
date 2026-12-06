@@ -10,8 +10,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics
+from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results
 from .const import DOMAIN
+from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
 from .adapters.room_profiles import RoomProfiles, ProfileError, RoomSettingError
 
@@ -49,6 +50,17 @@ class Manager:
             raise HomeAssistantError('Removed room still has unresolved work')
         model.ensure_rooms(next_state, self.rooms)
         for key, room in next_state['rooms'].items():
+            room.setdefault('last_failed_attempt', None)
+            count = room.get('consecutive_failures', 0)
+            if type(count) is not int or not 0 <= count <= 1000000:
+                room['consecutive_failures'] = 0
+            for field in ('last_result', 'last_failure'):
+                result = room.get(field)
+                if result is not None and (not isinstance(result, dict)
+                        or result.get('result') not in ('success', 'failed')
+                        or not isinstance(result.get('code'), str)
+                        or model.room_timestamp(result.get('at')) is None):
+                    room[field] = None
             for field in model.ROOM_TIMESTAMPS:
                 if room.get(field) is not None and model.room_timestamp(room[field]) is None:
                     _LOGGER.warning('Invalid room timestamp %s/%s; treating as unknown', key, field)
@@ -56,6 +68,7 @@ class Manager:
         try:
             room_config.apply_interval_updates(next_state, self.rooms)
             for room in self.rooms.values():
+                room_timing.validate(room)
                 model.separate_intervals(room)
                 profiles.profile(room)
         except ValueError as exc:
@@ -66,6 +79,11 @@ class Manager:
                 next_state[field] = {key: value for key, value in next_state[field].items()
                                      if key in valid_robots}
         for batch in next_state['active'].values():
+            settled = batch.get('settled', {})
+            if (not isinstance(settled, dict) or not set(settled) <= set(batch['jobs'])
+                    or any(not isinstance(item, dict) or item.get('result') not in ('success', 'failed')
+                           or model.room_timestamp(item.get('at')) is None for item in settled.values())):
+                raise HomeAssistantError('Invalid persisted partial batch results; restore a valid backup')
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
             completion.resume(batch)
@@ -188,6 +206,7 @@ class Manager:
                 raise HomeAssistantError('Configuration is changing; reload and retry')
             try:
                 for room in rooms.values():
+                    room_timing.validate(room)
                     profiles.profile(room)
                     model.separate_intervals(room)
             except ValueError as exc:
@@ -241,11 +260,18 @@ class Manager:
                 raise HomeAssistantError('Robot must be idle or docked before resolving a batch')
             state = deepcopy(self.state)
             try:
-                model.resolve(state, robot, batch_id, successful, utcnow())
+                batch = state['active'].get(robot)
+                if batch is None or batch['id'] != batch_id:
+                    raise ValueError('Unknown or stale batch ID')
+                at = utcnow()
+                outcomes = room_results.manual_outcomes(batch, successful, at)
+                model.resolve(state, robot, batch_id, successful, at, outcomes=outcomes)
                 state.get('completion_errors', {}).pop(robot, None)
             except ValueError as exc:
                 raise HomeAssistantError(str(exc)) from exc
+            previous = self.state
             await self.commit(state)
+            await self.notify_failures(previous, state)
 
     @staticmethod
     def window_is_open(slot):
@@ -331,28 +357,76 @@ class Manager:
                     self.record_start_error(state, robot, review,
                                             'Non-room cleaning observed; manual review required',
                                             batch['jobs'], batch)
+                outcomes = evidence.pop('room_outcomes', {})
                 if successful is not None:
-                    model.resolve(state, robot, batch['id'], successful,
-                                  evidence.get('confirmation_at') or utcnow())
+                    at = evidence.get('confirmation_at') or utcnow()
+                    if not outcomes:
+                        # Legacy persisted batches may lack command metadata.
+                        outcomes = room_results.manual_outcomes(batch, successful, at)
+                        for outcome in outcomes.values():
+                            outcome['source'] = 'dreame'
+                            if outcome['result'] == 'failed':
+                                outcome['code'] = 'not_completed'
+                    model.resolve(state, robot, batch['id'], successful, at, outcomes=outcomes)
                     state.get('completion_errors', {}).pop(robot, None)
-                elif (snapshot.get('state') in ('docked', 'idle') and
+                    continue
+                if outcomes and not evidence.get('invalid'):
+                    model.resolve(state, robot, batch['id'],
+                                  [key for key, item in outcomes.items() if item['result'] == 'success'],
+                                  utcnow(), outcomes=outcomes, partial=True)
+                    if robot not in state['active']:
+                        state.get('completion_errors', {}).pop(robot, None)
+                        continue
+                if (snapshot.get('state') in ('docked', 'idle') and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
                     code = review or 'dispatch_uncertain'
                     self.record_completion_error(state, robot, code, batch)
             if state != self.state:
+                previous = self.state
                 await self.commit(state)
+                await self.notify_failures(previous, state)
             else:
                 # Refresh read-only capability and station diagnostics as well.
                 async_dispatcher_send(self.hass, self.signal)
 
+    async def notify_failures(self, previous, state):
+        """Optional HA persistent notification once per failure streak.
+
+        Notification errors must not undo a durably confirmed room outcome.
+        The room's failure count remains available for automations.
+        """
+        for key, config in self.rooms.items():
+            threshold = room_timing.validate(config)['failure_threshold']
+            count = state['rooms'][key].get('consecutive_failures', 0)
+            old = previous['rooms'][key].get('consecutive_failures', 0)
+            if not threshold or not old < threshold <= count:
+                continue
+            try:
+                language = getattr(getattr(self.hass, 'config', None), 'language', 'en')
+                issue = state['rooms'][key]['last_failure']
+                name = config.get('name', key)
+                text = (f'{name}: {count} fehlgeschlagene Reinigungsversuche.'
+                        if str(language).lower().startswith('de') else
+                        f'{name}: {count} unsuccessful cleaning attempts.')
+                await self.hass.services.async_call('persistent_notification', 'create', {
+                    'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{key}',
+                    'title': 'DODENA Cleaning Manager',
+                    'message': f'{text} {describe(issue, language)}',
+                }, blocking=False)
+            except Exception:
+                _LOGGER.exception('Unable to notify about repeated cleaning failures: %s', key)
+
     def record_completion_error(self, state, robot, code, batch):
         errors = state.setdefault('completion_errors', {})
         previous = errors.get(robot, {})
-        if previous.get('code') == code and previous.get('batch_id') == batch['id']:
+        unresolved = [key for key in batch['jobs'] if key not in batch.get('settled', {})]
+        if (previous.get('code') == code and previous.get('batch_id') == batch['id']
+                and previous.get('rooms') == unresolved):
             return
         errors[robot] = {'at': utcnow(), 'code': code, 'batch_id': batch['id'],
-                         'rooms': list(batch['jobs']), 'segments': [job['segment'] for job in batch['jobs'].values()]}
+                         'rooms': unresolved,
+                         'segments': [batch['jobs'][key]['segment'] for key in unresolved]}
         _LOGGER.warning('Cleaning completion %s: %s; batch=%s', robot, code, batch['id'])
 
     async def tick(self, now):
@@ -440,6 +514,18 @@ class Manager:
             if state != self.state:
                 await self.commit(state)
             await self.dispatch()
+
+    def room_start_allowed(self, key, *, manual=False):
+        try:
+            config = self.rooms[key]
+            now = dt_util.utcnow()
+            # Unrestricted legacy rooms need no timezone lookup.
+            tz = getattr(getattr(self.hass, 'config', None), 'time_zone', 'UTC')
+            return (room_timing.window_allows(config, now, tz, manual=manual)
+                    and room_timing.retry_allows(self.state['rooms'][key], config, now))
+        except (ValueError, ZoneInfoNotFoundError, AttributeError, TypeError, OverflowError):
+            _LOGGER.error('Invalid room timing for %s; skipping', key)
+            return False
 
     def start_allowed(self, robot):
         """Apply the local start window to every dispatch, including manual."""
@@ -549,12 +635,19 @@ class Manager:
         effective = room_config.effective_rooms(
             self.rooms, self.state, self.adapter.ready,
             lambda mapping: self.start_allowed(mapping['vacuum']) and self.mapping_valid(mapping))
+        # Filter before planning, including speculative lookahead candidates.
+        # Only the explicit single-room action may opt out of its room window.
+        manual_room = slot is None and only_rooms is not None and len(only_rooms) == 1
+        allowed = {key for key in effective if self.room_start_allowed(
+            key, manual=manual_room and key in only_rooms)}
+        for key in set(effective) - allowed:
+            effective[key].update(vacuum='', segment=0)
         # Report rooms that could not even reach batch planning, without
         # mutating or discarding their pending requests.
         blocked = deepcopy(self.state)
         reasons = dispatch_diagnostics.blocked_requests(
             self.rooms, self.state, effective, self.start_allowed, self.mapping_valid,
-            only_robot=only_robot, only_rooms=only_rooms)
+            only_robot=only_robot, only_rooms=allowed if only_rooms is None else allowed & only_rooms)
         for (robot, code, detail), keys in reasons.items():
             self.record_start_error(blocked, robot, code, detail, keys)
         if blocked != self.state:
@@ -654,6 +747,9 @@ class Manager:
                     guard_failure = 'dispatch_minute_expired'
                 elif not self.start_allowed(robot):
                     guard_failure = 'outside_window'
+                elif any(not self.room_start_allowed(key, manual=manual_room and key in only_rooms)
+                         for key in batch['jobs']):
+                    guard_failure = 'room_timing_closed'
                 elif not self.adapter.ready(robot):
                     guard_failure = 'robot_not_ready'
                 elif any(not self.mapping_valid(effective[key]) for key in batch['jobs']):

@@ -1,20 +1,14 @@
-# Commit message
+# Commit title
 
-## Title
+v0.1.12 – Room Scheduling, Cleaning Outcomes and Retry Control
 
-v0.1.11 – Reliable Room Completion and Adaptive Dreame Profiles
+# Extended description
 
-## Extended description
-
-- Resume verified room-cleaning evidence after integration reloads and restarts.
-- Correlate fresh room-cleaning history, counter increments and completion events.
-- Recognize completed single-room requests without explicit completed segment telemetry.
-- Preserve unresolved and blocked requests without duplicate dispatch.
-- Record correlated completion times and refresh explicit room request timestamps.
-- Adapt room profile options to available Dreame controls and cleaning modes.
-- Support intensive and deep cleaning routes.
-- Report inapplicable optional routes and allow strict route enforcement.
-- Isolate identified room-specific preparation failures from executable batch members.
-- Add optional customized cleaning activation with verified device feedback.
-- Add persistent completion diagnostics and profile warnings with German messages.
-- Separate development and diagnostic materials from the distribution repository.
+- Preserve correlated room-specific failure reasons from Dreame history and skipped segments.
+- Settle positively identified room outcomes independently of unresolved batch members.
+- Prevent repeated result processing and conflicting confirmations after reloads.
+- Add configurable room start windows, weekday schedules and overnight ranges.
+- Add optional single-room manual window override while preserving robot restrictions.
+- Add persistent room result, failure, failure streak and retry timestamp sensors.
+- Add configurable retry delays and optional repeated-failure notifications.
+- Exclude time-blocked rooms from batch planning and recheck timing before dispatch.

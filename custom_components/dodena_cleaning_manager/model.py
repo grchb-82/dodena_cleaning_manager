@@ -18,6 +18,11 @@ def in_flight(state, key):
     return any(key in batch['jobs'] for batch in state['active'].values())
 
 
+def unresolved(state, key):
+    return any(key in batch['jobs'] and key not in batch.get('settled', {})
+               for batch in state['active'].values())
+
+
 def waiting_since(job):
     """Original queue age, including a failed earlier attempt."""
     return job.get('queued_at', job['at'])
@@ -89,7 +94,7 @@ def room_enabled(state, key):
     return state['rooms'][key].get('enabled', True)
 
 
-ROOM_TIMESTAMPS = ('last_request', 'last_success', 'last_cancel', 'last_vacuum', 'last_mop')
+ROOM_TIMESTAMPS = ('last_request', 'last_success', 'last_cancel', 'last_vacuum', 'last_mop', 'last_failed_attempt')
 
 
 def room_timestamp(value):
@@ -167,32 +172,70 @@ def reserve(state, rooms, robot, keys, now):
     return batch
 
 
-def resolve(state, robot, batch_id, successful, now):
+def resolve(state, robot, batch_id, successful, now, *, outcomes=None, partial=False):
+    """Settle known rooms exactly once. Keep original command membership for correlation.
+
+    Partial batches retain their robot and room reservations until the remaining
+    outcomes are resolved. Known failures are requeued immediately, but cannot
+    be dispatched again while the original batch is still unresolved.
+    Calls without outcomes restore unsent work or preserve the legacy API.
+    """
     batch = state['active'].get(robot)
     if batch is None or batch['id'] != batch_id:
         raise ValueError('Unknown or stale batch ID')
     if not set(successful) <= set(batch['jobs']):
         raise ValueError('Successful rooms must belong to this batch')
-    for key, job in batch['jobs'].items():
+    settled = batch.get('settled', {})
+    if any(key in successful and outcome['result'] == 'failed' for key, outcome in settled.items()):
+        raise ValueError('A previously settled failed room cannot be confirmed again')
+    if outcomes is not None:
+        if not set(outcomes) <= set(batch['jobs']):
+            raise ValueError('Outcome room not in batch')
+        keys = set(outcomes) - set(settled)
+        if any(outcomes[key]['result'] not in ('success', 'failed')
+               or (outcomes[key]['result'] == 'success') != (key in successful)
+               for key in keys):
+            raise ValueError('Inconsistent room outcomes')
+        if not partial and keys | set(settled) != set(batch['jobs']):
+            raise ValueError('Missing terminal room outcome')
+    else:
+        if partial:
+            raise ValueError('Partial resolution needs explicit outcomes')
+        keys = set(batch['jobs']) - set(settled)
+    for key in keys:
+        job = batch['jobs'][key]
         if key not in successful and special(job) and state['rooms'][key]['pending'] is not None:
             raise ValueError('Conflicting pending request for a specialized active job')
     for key, job in batch['jobs'].items():
+        if key not in keys:
+            continue
         room = state['rooms'][key]
+        stamp = outcomes[key]['at'] if outcomes is not None else now
         if key in successful:
-            room['last_success'] = now
+            room['last_success'] = stamp
             for task in MODE_TASKS.get(job.get('executed_mode'), ()):
-                room[f'last_{task}'] = now
+                room[f'last_{task}'] = stamp
         elif room['pending'] is None:
-            # Keep all queue metadata, but never leak the reserved segment.
             room['pending'] = {k: v for k, v in job.items() if k not in ('segment', 'executed_mode')}
         else:
-            # Keep the newer request ID and timestamp, but not at the expense
-            # of the older failed request's deadline or urgency.
             pending = room['pending']
-            oldest = min((waiting_since(job), waiting_since(pending)),
-                         key=datetime.fromisoformat)
+            oldest = min((waiting_since(job), waiting_since(pending)), key=datetime.fromisoformat)
             if oldest != pending['at']:
                 pending['queued_at'] = oldest
             if job.get('urgent', False):
                 pending['urgent'] = True
-    del state['active'][robot]
+        if outcomes is not None:
+            record_result(room, outcomes[key])
+            batch.setdefault('settled', {})[key] = dict(outcomes[key])
+    if not partial or set(batch.get('settled', {})) == set(batch['jobs']):
+        del state['active'][robot]
+
+
+def record_result(room, outcome):
+    room['last_result'] = dict(outcome)
+    if outcome['result'] == 'success':
+        room['consecutive_failures'] = 0
+    else:
+        room['last_failure'] = dict(outcome)
+        room['last_failed_attempt'] = outcome['at']
+        room['consecutive_failures'] = min(1000000, room.get('consecutive_failures', 0) + 1)

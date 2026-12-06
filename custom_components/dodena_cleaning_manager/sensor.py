@@ -4,11 +4,23 @@ from .entity import ManagerEntity
 from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 from .diagnostic_messages import describe
+from . import room_timing
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
-    async_add_entities([QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m), CompletionErrorSensor(m), ProfileWarningSensor(m)] + [RoomTime(m, key, field, label) for key in m.rooms for field, label in [('last_request', 'Letzter Reinigungsauftrag'), ('last_success', 'Letzte erfolgreiche Reinigung'), ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'), ('last_mop', 'Letztes Wischen')]])
+    entities = [QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m),
+                CompletionErrorSensor(m), ProfileWarningSensor(m)]
+    timestamps = [('last_request', 'Letzter Reinigungsauftrag'),
+                  ('last_success', 'Letzte erfolgreiche Reinigung'),
+                  ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'),
+                  ('last_mop', 'Letztes Wischen'), ('last_failed_attempt', 'Letzter Fehlversuch')]
+    for key in m.rooms:
+        entities.extend(RoomTime(m, key, field, label) for field, label in timestamps)
+        entities.extend(RoomResult(m, key, field) for field in
+                        ('last_result', 'last_failure', 'consecutive_failures'))
+        entities.append(RetryTime(m, key))
+    async_add_entities(entities)
 
 
 class RoomTime(ManagerEntity, SensorEntity):
@@ -22,6 +34,41 @@ class RoomTime(ManagerEntity, SensorEntity):
     def native_value(self):
         value = self.room.get(self.field)
         return room_timestamp(value)
+
+
+class RoomResult(ManagerEntity, SensorEntity):
+    def __init__(self, m, key, field):
+        super().__init__(m, key, field, field)
+        self.field = field
+
+    @property
+    def native_value(self):
+        if self.field == 'consecutive_failures':
+            return self.room.get(self.field, 0)
+        value = self.room.get(self.field) or {}
+        return value.get('result' if self.field == 'last_result' else 'code')
+
+    @property
+    def extra_state_attributes(self):
+        if self.field == 'consecutive_failures':
+            threshold = room_timing.validate(self.manager.rooms[self.key])['failure_threshold']
+            return {'notification_threshold': threshold, 'threshold_reached': bool(threshold and self.native_value >= threshold)}
+        result = deepcopy(self.room.get(self.field) or {})
+        if result:
+            language = getattr(getattr(self.manager.hass, 'config', None), 'language', 'en')
+            result['message'] = describe(result, language)
+        return result
+
+
+class RetryTime(ManagerEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, m, key):
+        super().__init__(m, key, 'next_retry', 'Nächster Reinigungsversuch')
+
+    @property
+    def native_value(self):
+        return room_timing.next_retry(self.room, self.manager.rooms[self.key])
 
 
 class QueueSensor(ManagerEntity, SensorEntity):
@@ -47,10 +94,15 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 'waiting_since': waiting_since(job), 'urgent': job.get('urgent', False),
                 'vacuum': config['vacuum'], 'segment': config['segment'],
                 'enabled': room_enabled(self.manager.state, key),
+                'room_window_enabled': config.get('room_window_enabled', False),
+                'room_timing_allowed': self.manager.room_start_allowed(key),
                 'assignments': deepcopy(mappings(config)),
                 'eligible_assignments': [item['vacuum'] for item in mappings(config)
                                          if self.manager.mapping_valid(item)],
             }
+            retry = room_timing.next_retry(room, config)
+            if retry is not None:
+                pending[key]['retry_not_before'] = retry.isoformat()
             for field in ('tasks', 'regular', 'profile_override'):
                 if field in job:
                     pending[key][field] = deepcopy(job[field])

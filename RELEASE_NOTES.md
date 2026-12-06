@@ -1,41 +1,46 @@
-# DODENA Cleaning Manager v0.1.11
+# DODENA Cleaning Manager v0.1.12
 
-## Reliable Room Completion and Adaptive Dreame Profiles
+## Room Scheduling, Cleaning Outcomes and Retry Control
 
 ### Bug Fixes
 
-- Resume previously verified room-cleaning evidence after integration reloads and restarts, provided the recorded command and correlation data remain valid.
-- Recognize completed single-room requests using matching room history, map identity, observed segments, cleaning counter and successful completion status when completed-segment telemetry is missing.
-- Correlate Dreame task completion events with fresh history and exact segment assignments for supported multi-room batches.
-- Keep blocked, skipped and insufficiently evidenced rooms from being incorrectly marked as cleaned.
-- Record a correlated completion observation time where available instead of always using the later confirmation time.
-- Update the last request timestamp when an existing queued room is explicitly requested again, without losing its original queue age.
-- Handle cleaning-mode-dependent route availability and isolate identified room-specific preparation failures before dispatch.
+- Preserve room-specific blocked and skipped reasons from correlated Dreame results.
+- Record confirmed outcomes independently when other batch members remain unresolved.
+- Prevent repeated failure counting and duplicate result processing after restarts.
+- Reject contradictory room results and ambiguous blocked segment identifiers.
 
-### Improvements
+### Room Scheduling
 
-- Filter room profile choices using identifiable active-map Dreame controls and their advertised options.
-- Support Standard, Quick, Intensive and Deep routes where offered by the robot.
-- Allow a positively identified inapplicable optional route to be omitted with a diagnostic warning; enable strict route enforcement to reject that room instead.
-- Add optional automatic activation of customized cleaning, with device-specific verification and explicit opt-in.
-- Add persistent Last completion error and Profile warnings sensors with per-robot details and German diagnostic messages.
+- Add an optional room-specific start schedule with multiple daily ranges, weekday overrides, overnight windows and local time zone support.
+- Disable room window enforcement to allow starts throughout the day, subject to robot-level restrictions.
+- Allow explicitly configured single-room immediate requests to bypass only their room window.
+- Exclude time-blocked rooms from scheduled batches and lookahead planning. Recheck timing before dispatch.
+
+### Cleaning Results and Retries
+
+- Add per-room Last cleaning result, Last cleaning failure, Last failed attempt, Consecutive failures and Earliest retry sensors.
+- Preserve the original Dreame failure reason, including blocked doors, obstacles and skipped segments.
+- Add a configurable retry delay from 0 to 10,080 minutes (default: 120; 0 disables the delay).
+- Reset the consecutive failure count after confirmed successful cleaning.
+- Add optional Home Assistant persistent notifications when a configured failure threshold is reached.
 
 ### Requirements and Limitations
 
-- Previously invalidated, uncertain or insufficiently correlated batches still require manual review; they are not automatically restarted or accepted as successful.
-- Multi-room completion requires sufficient segment-specific evidence or a matching completion event together with fresh successful history.
-- The recorded completion time is a correlated observation, not necessarily the exact physical end of each room's cleaning.
-- Available options depend on the robot, active map and cleaning mode. Reopen room configuration after changing the mode to refresh live choices.
-- Global activation of customized cleaning is optional and remains enabled after use. Unsupported mandatory settings are not silently substituted.
-- External concurrent cleaning commands cannot always be distinguished without a manufacturer-issued job identifier.
+- Room windows restrict batch starts, not the physical time at which the robot enters an individual room.
+- Robot windows and retry delays remain binding for manual requests.
+- Scheduled dispatch still requires an eligible XX:30 check; retry timestamps are earliest eligibility times, not scheduled starts.
+- A partially resolved batch retains its robot reservation until all remaining outcomes are resolved. Known failures are queued without being sent again while the reservation is unresolved.
+- Automatic results require correlated Dreame evidence; an absent blocked-room entry alone does not establish a successful room cleaning.
+- Existing history is not retroactively converted into room results. The latest stored failure remains available after a later success.
+- Notifications are opt-in Home Assistant persistent notifications, not mobile push messages.
+- External concurrent cleaning commands may make result attribution ambiguous.
 
 ### Upgrade Instructions
 
 1. Disable automatic dispatch and resolve any active batches.
-2. Back up Home Assistant and install v0.1.11.
-3. Restart Home Assistant and check the room profiles and per-robot options.
-4. Perform a single-room cleaning within the allowed start window and check its completion timestamps.
-5. Inspect the completion and profile diagnostics if needed before enabling automatic dispatch.
+2. Back up Home Assistant, install v0.1.12 and restart.
+3. Open Configure → Room windows and retries to select each room and set its schedule, delay and notification threshold.
+4. Review the new room result entities and enable automatic dispatch.
 
 ### Release Status
 

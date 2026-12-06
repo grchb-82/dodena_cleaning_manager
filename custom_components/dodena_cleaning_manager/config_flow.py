@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight, separate_intervals
-from . import room_config, capabilities, profiles
+from . import room_config, capabilities, profiles, room_timing
 from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
@@ -90,7 +90,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         menu = ['add', 'import_area', 'discover']
         if self.rooms:
-            menu.extend(['edit', 'remove', 'alternative_room'])
+            menu.extend(['edit', 'room_timing_select', 'remove', 'alternative_room'])
         if self.robots:
             menu.append('batch_robot')
         return self.async_show_menu(step_id='init', menu_options=menu)
@@ -259,6 +259,44 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     def room_selector(self):
         return selector.SelectSelector(selector.SelectSelectorConfig(options=[
             {'value': k, 'label': v['name']} for k, v in self.rooms.items()]))
+
+    async def async_step_room_timing_select(self, user_input=None):
+        if user_input is not None:
+            if user_input['room'] not in self.rooms:
+                return await self.async_step_init()
+            self.timing_key = user_input['room']
+            return await self.async_step_room_timing()
+        return self.async_show_form(step_id='room_timing_select', data_schema=vol.Schema({
+            vol.Required('room'): self.room_selector()}))
+
+    async def async_step_room_timing(self, user_input=None):
+        rooms = self.rooms
+        if self.timing_key not in rooms:
+            return await self.async_step_init()
+        room = rooms[self.timing_key]
+        current = room_timing.validate(room)
+        errors = {}
+        if user_input is not None:
+            try:
+                room.update(room_timing.validate({**current, **user_input}))
+            except ValueError:
+                errors['base'] = 'invalid_room_timing'
+            else:
+                try:
+                    return await self.save_options(rooms)
+                except HomeAssistantError:
+                    errors['base'] = 'configuration_busy'
+        # Native multiline text selector supports multiple daily/weekday ranges.
+        schema = {
+            vol.Required('room_window_enabled', default=current['room_window_enabled']): bool,
+            vol.Required('room_windows', default=current['room_windows']):
+                selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            vol.Required('room_manual_override', default=current['room_manual_override']): bool,
+            vol.Required('retry_minutes', default=current['retry_minutes']): number_selector(0, 10080),
+            vol.Required('failure_threshold', default=current['failure_threshold']): number_selector(0, 100),
+        }
+        return self.async_show_form(step_id='room_timing', errors=errors,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), user_input or current))
 
     async def async_step_remove(self, user_input=None):
         errors = {}
