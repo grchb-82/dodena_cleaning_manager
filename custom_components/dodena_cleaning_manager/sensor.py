@@ -1,16 +1,19 @@
 from copy import deepcopy
+from datetime import datetime, timezone
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from .entity import ManagerEntity
 from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 from .diagnostic_messages import describe
 from . import room_timing
+from .queue_overview import QueueOverview
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
     entities = [QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m),
-                CompletionErrorSensor(m), ProfileWarningSensor(m)]
+                CompletionErrorSensor(m), ProfileWarningSensor(m),
+                RoomNamesSensor(m, False), RoomNamesSensor(m, True)]
     timestamps = [('last_request', 'Letzter Reinigungsauftrag'),
                   ('last_success', 'Letzte erfolgreiche Reinigung'),
                   ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'),
@@ -79,11 +82,13 @@ class QueueSensor(ManagerEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return len(self.extra_state_attributes['rooms'])
+        return sum(key in self.manager.rooms and bool(room['pending'])
+                   for key, room in self.manager.state['rooms'].items())
 
     @property
     def extra_state_attributes(self):
         pending = {}
+        overview = QueueOverview(self.manager, datetime.now(timezone.utc))
         for key, room in self.manager.state['rooms'].items():
             if key not in self.manager.rooms or not room['pending']:
                 continue
@@ -97,16 +102,56 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 'room_window_enabled': config.get('room_window_enabled', False),
                 'room_timing_allowed': self.manager.room_start_allowed(key),
                 'assignments': deepcopy(mappings(config)),
-                'eligible_assignments': [item['vacuum'] for item in mappings(config)
-                                         if self.manager.mapping_valid(item)],
             }
+            pending[key].update(overview.pending(key, config, room, job))
+            pending[key]['eligible_assignments'] = [item['vacuum']
+                for item in pending[key]['assignment_status'] if 'map_mismatch' not in item['blockers']]
             retry = room_timing.next_retry(room, config)
             if retry is not None:
                 pending[key]['retry_not_before'] = retry.isoformat()
             for field in ('tasks', 'regular', 'profile_override'):
                 if field in job:
                     pending[key][field] = deepcopy(job[field])
-        return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot']}
+        active = overview.active_rooms()
+        return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot'],
+                'running_rooms': active, 'running_count': len(active),
+                'automatic_dispatch_enabled': self.manager.state['enabled'],
+                'eligible_count': sum(item['automatic_batch_eligible'] for item in pending.values())}
+
+
+class RoomNamesSensor(ManagerEntity, SensorEntity):
+    """Compact name list on the central device; full names in attributes."""
+
+    def __init__(self, m, running):
+        super().__init__(m, None, 'running_room_names' if running else 'waiting_room_names', '')
+        self.running = running
+        self._attr_icon = 'mdi:robot-vacuum' if running else 'mdi:clipboard-list-outline'
+
+    def room_names(self):
+        if self.running:
+            keys = [key for batch in self.manager.state['active'].values()
+                    for key in batch['jobs'] if key not in batch.get('settled', {})]
+        else:
+            keys = [key for key, room in self.manager.state['rooms'].items() if room['pending']]
+        return {key: self.manager.rooms[key]['name'] for key in keys if key in self.manager.rooms}
+
+    @property
+    def native_value(self):
+        names = list(self.room_names().values())
+        if not names:
+            lang = getattr(getattr(self.manager.hass, 'config', None), 'language', 'en')
+            return 'Keine' if str(lang).lower().startswith('de') else 'None'
+        value = ', '.join(names)
+        # HA state strings are bounded; attributes retain all names.
+        if len(value) <= 255:
+            return value
+        suffix = f' … ({len(names)})'
+        return value[:255-len(suffix)].rstrip() + suffix
+
+    @property
+    def extra_state_attributes(self):
+        names = self.room_names()
+        return {'rooms': names, 'count': len(names)}
 
 
 class BatchSensor(ManagerEntity, SensorEntity):

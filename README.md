@@ -1,6 +1,70 @@
 # DODENA Cleaning Manager
 
-Version **0.1.12 – Raumzeitfenster, Reinigungsergebnisse und Wiederholungssteuerung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.13 – Native Raumauswahl, Wartelistenübersicht und Light-/Dark-Mode-Branding (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## Raumauswahl im Automationseditor
+
+Bei **Raum jetzt reinigen** und **Wartenden Auftrag stornieren** kann direkt ein HA-Bereich (`area`) oder ein DODENA-Raumgerät (`device`) gewählt werden. Dazu muss das von DODENA angelegte Raumgerät dem gewünschten HA-Bereich zugeordnet sein. Der Bereich darf genau ein DODENA-Raumgerät enthalten; bei Mehrdeutigkeit oder einem Raum ohne HA-Bereich das konkrete Raumgerät wählen. Das zentrale Verwaltungsgerät und fremde oder deaktivierte Geräte sind keine gültigen Raumziele. Es werden ausschließlich die aktuellen Registry-Identitäten verwendet; keine Namensähnlichkeit oder Dreame-Segment-ID.
+
+**Reinigung anfordern** akzeptiert eine Mehrfachauswahl `areas` oder `devices`. Alle Ziele werden gemeinsam validiert und in einer persistenten Mutation eingereiht. Wenn eine Auswahl oder ein Profil für einen Raum ungültig ist, wird keine Teilanforderung gespeichert. Es wird nicht sofort gereinigt. Bei Sofortreinigung bleibt die Auswahl bewusst auf einen Raum begrenzt. Bestehende YAML-Automationen mit `room: kuche` sind weiterhin möglich. Immer nur eine Auswahlmethode angeben.
+
+```yaml
+action: dodena_cleaning_manager.clean_room_now
+data:
+  area: kuche  # tatsächliche HA-Bereichs-ID, am besten per Picker auswählen
+```
+
+```yaml
+action: dodena_cleaning_manager.request_cleaning
+data:
+  areas:
+    - kuche
+    - esszimmer
+  suction_level: turbo
+  cleaning_times: 2
+```
+
+Die Beispiel-Bereichs-IDs müssen der tatsächlichen HA-Registry entsprechen. Die beiden Profilfelder im zweiten Beispiel sind optional und setzen explizite Normalwerte in beiden Räumen voraus. Alternativ ist das vorhandene `profile`-Objekt erlaubt, jedoch nicht gemeinsam mit einzelnen Profilfeldern. Die statischen HA-Aktionsselektoren bieten generische Dreame-Optionen an; die tatsächliche Modell-/Modusunterstützung wird bei der Profilvorbereitung geprüft. Nicht ausgewählte Felder übernehmen das normale Raumprofil.
+
+## Wartelistenübersicht
+
+Am zentralen DODENA-Gerät stehen zusätzlich **Wartende Räume** und **Laufende Räume** zur Verfügung. Die Zustände zeigen die Raumnamen direkt an; bei langen Listen enthalten die Attribute alle Namen und die Anzahl. Laufend bedeutet reserviert oder noch nicht aufgelöst, nicht zwingend dass sich der Roboter physisch gerade in diesem Raum befindet. Ein bereits verbuchter Teilraum wird aus der laufenden Raumliste entfernt, obwohl seine Batch-Reservierung noch bestehen kann.
+
+Der Sensor **Offene Reinigungsaufträge** enthält `rooms` und `running_rooms`. Je wartendem Raum sind u. a. `status`, `status_message`, `blockers`, `blocker_messages`, `assignment_status`, `priority`, `waiting_since`, `automatic_batch_eligible`, `manual_batch_eligible`, `earliest_scheduled_check` und ggf. `last_start_error` verfügbar. Der letzte Fehler ist eine historische Meldung, keine dauerhafte Sperre. `eligible_count` zählt momentan zeitlich und nach den bekannten Startbedingungen freigegebene automatische Anforderungen. Das ist keine Garantie für einen Start: Sammelschwellen, Profilprüfung und physische Geräteverfügbarkeit können die Reinigung verzögern. `earliest_scheduled_check` ist der nächste zeitlich mögliche XX:30-Termin innerhalb eines rund achttägigen Suchhorizonts ab jetzt oder der Wiederholungsfreigabe. Unbekannte oder nicht passende Zeitfenster ergeben keinen Termin. Keine zusätzliche Geräteabfrage oder Änderung der Versandlogik durch die Übersicht.
+
+Optionale native Markdown-Karte (Entitäts-ID ggf. anpassen):
+
+```yaml
+type: markdown
+title: DODENA Reinigungsübersicht
+content: |-
+  {% set e = 'sensor.dodena_cleaning_manager_offene_reinigungsauftrage' %}
+  {% set waiting = state_attr(e, 'rooms') or {} %}
+  {% set running = state_attr(e, 'running_rooms') or {} %}
+  {% if states(e) in ['unknown', 'unavailable'] %}
+  Warteliste nicht verfügbar.
+  {% else %}
+  **Wartend: {{ waiting | count }}** · **Laufend / ungeklärt: {{ running | count }}**
+
+  {% for key, room in waiting.items() %}
+  {% set since = as_datetime(room.get('waiting_since'), none) %}
+  {% set next = as_datetime(room.get('earliest_scheduled_check'), none) %}
+  - **{{ room.name | default(key) }}** — {{ room.get('status_message', 'Wartend') }}
+    {% if since %}Wartet seit {{ relative_time(since) }}.{% endif %}
+    {% if next %}Zeitlich möglicher Sammeltermin: {{ as_local(next).strftime('%d.%m. %H:%M') }}.{% endif %}
+    {% if room.get('last_start_error') %}Letzter Startversuch: {{ room.last_start_error.message }}{% endif %}
+  {% else %}
+  Keine wartenden Räume.
+  {% endfor %}
+
+  **Laufende bzw. ungeklärte Räume**
+  {% for key, room in running.items() %}
+  - {{ room.name | default(key) }} — {{ room.status_message }}
+  {% else %}
+  Keine laufenden Räume.
+  {% endfor %}
+  {% endif %}
+```
 
 ## Raumzeitfenster und Wiederholungen
 
@@ -48,13 +112,13 @@ Bei aktivierter Fehlerschwelle wird beim Erreichen der Schwelle eine persistente
 
 ![DODENA Cleaning Manager](custom_components/dodena_cleaning_manager/brand/icon.png)
 
-Das freigegebene Saugroboter-Icon mit rundem DODENA-Symbol wird als `brand/icon.png` und `brand/icon@2x.png` lokal ausgeliefert. Das originale DODENA-Schriftlogo (ohne Roboter) liegt als `brand/logo.png` und `brand/logo@2x.png` vor. Die Schriftlogo-Dateien sind proportional skaliert und auf den sichtbaren Inhalt zugeschnitten; für dunkle Oberflächen gibt es Varianten mit weißem Hintergrund, damit das schwarze DOD sichtbar bleibt. Das Saugroboter-Icon wurde lediglich proportional verkleinert, nicht neu gestaltet.
+Die freigegebenen Roboter-Icons werden als `brand/icon.png` (schwarzer Roboter) und `brand/dark_icon.png` (weißer Roboter) sowie in den jeweiligen `@2x`-Größen ausgeliefert. Die ursprünglichen DODENA-Schriftlogos verwenden schwarzes bzw. weißes DOD und rotes ENA; das weiße runde Badge mit roten Ringen bleibt in beiden Varianten erhalten. Alle acht PNG-Dateien haben einen transparenten Außenbereich. Die Icons sind 256 × 256 bzw. 512 × 512 Pixel groß; die Schriftlogos werden proportional auf 128 bzw. 256 Pixel Höhe skaliert.
 
 Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die vom Cleaning Manager angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag, keine Frontend-Patches, keine eigenen HTTP-Endpunkte. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update auf 0.1.12
+### Update auf 0.1.13
 
 Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. Im Cleaning Manager zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
 
@@ -237,7 +301,7 @@ action: dodena_cleaning_manager.clean_all_now
 
 ### Einmalige Reinigungsparameter
 
-Die Aktionen `request_cleaning` (sammeln) und `clean_room_now` (gezielt starten) akzeptieren optional ein Objekt `profile`. Beispiel, wenn Saugstärke und Durchgänge im normalen Raumprofil ausdrücklich eingestellt sind:
+Die Aktionen `request_cleaning` (sammeln) und `clean_room_now` (gezielt starten) akzeptieren optionale einzelne Profilfelder im Aktionseditor oder alternativ ein Objekt `profile` in YAML. Beispiel, wenn Saugstärke und Durchgänge im normalen Raumprofil ausdrücklich eingestellt sind:
 
 ```yaml
 action: dodena_cleaning_manager.request_cleaning

@@ -283,6 +283,12 @@
       },
       "next_retry": {
         "name": "Frühester Wiederholungsversuch"
+      },
+      "waiting_room_names": {
+        "name": "Wartende Räume"
+      },
+      "running_room_names": {
+        "name": "Laufende Räume"
       }
     },
     "binary_sensor": {
@@ -374,6 +380,162 @@
         "intensive": "Intensiv",
         "deep": "Tiefenreinigung"
       }
+    }
+  },
+  "services": {
+    "request_cleaning": {
+      "name": "Reinigung anfordern",
+      "description": "Stellt einen oder mehrere ausgewählte Räume gemeinsam in die Warteschlange. Kein sofortiger Start.",
+      "fields": {
+        "areas": {
+          "name": "HA-Bereiche",
+          "description": "Genau ein DODENA-Raumgerät je Bereich; alternativ Raumgerät auswählen."
+        },
+        "devices": {
+          "name": "DODENA-Raumgeräte",
+          "description": "Alternative zur Bereichsauswahl. Nur eine Auswahlmethode verwenden."
+        },
+        "room": {
+          "name": "Interne Raum-ID (YAML / Altbestand)",
+          "description": "Nur für vorhandene YAML-Automationen. Keine Dreame-Segment-ID."
+        },
+        "urgent": {
+          "name": "Dringend",
+          "description": "Gibt den Raum beim nächsten regulären Sammeltermin frei, falls erlaubt."
+        },
+        "cleaning_mode": {
+          "name": "Reinigungsmodus",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "cleaning_route": {
+          "name": "Reinigungsroute",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "suction_level": {
+          "name": "Saugkraft",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "water_volume": {
+          "name": "Wassermenge",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "custom_mopping_route": {
+          "name": "Individuelle Wischroute",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "wetness_level": {
+          "name": "Wischfeuchtigkeit",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden."
+        },
+        "cleaning_times": {
+          "name": "Reinigungsdurchgänge",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden."
+        },
+        "profile": {
+          "name": "Einmaliges Profil (YAML / Altbestand)",
+          "description": "Optional. Nicht zusammen mit einzelnen Profilfeldern verwenden."
+        }
+      }
+    },
+    "cancel_request": {
+      "name": "Wartenden Auftrag stornieren",
+      "description": "Storniert nur den wartenden Auftrag, nicht die laufende Reinigung.",
+      "fields": {
+        "area": {
+          "name": "HA-Bereich",
+          "description": "Genau ein DODENA-Raumgerät je Bereich; alternativ Raumgerät auswählen."
+        },
+        "device": {
+          "name": "DODENA-Raumgerät",
+          "description": "Alternative zur Bereichsauswahl. Nur eine Auswahlmethode verwenden."
+        },
+        "room": {
+          "name": "Interne Raum-ID (YAML / Altbestand)",
+          "description": "Nur für vorhandene YAML-Automationen. Keine Dreame-Segment-ID."
+        }
+      }
+    },
+    "resolve_batch": {
+      "name": "Sammelauftrag auswerten",
+      "description": "Bestätigt ausschließlich tatsächlich gereinigte Räume; übrige Räume werden erneut eingeplant. Roboter muss bereit sein.",
+      "fields": {
+        "robot": {
+          "name": "Roboter",
+          "description": "Roboter mit dem ungeklärten Sammelauftrag auswählen."
+        },
+        "batch_id": {
+          "name": "Sammelauftrag-ID",
+          "description": "Exakte ID des ungeklärten Sammelauftrags."
+        },
+        "successful_rooms": {
+          "name": "Erfolgreich gereinigte Raum-IDs",
+          "description": "Leere Liste bedeutet kein Raum erfolgreich. Nur IDs dieses Sammelauftrags angeben."
+        }
+      }
+    },
+    "clean_now": {
+      "name": "Jetzt reinigen",
+      "description": "Startet die aktuelle Warteliste sofort als Sammelauftrag je verfügbarem Roboter.",
+      "fields": {
+        "robot": {
+          "name": "Roboter",
+          "description": "Optional. Ohne Auswahl werden alle zugeordneten Roboter berücksichtigt."
+        }
+      }
+    },
+    "clean_room_now": {
+      "name": "Raum jetzt reinigen",
+      "description": "Stellt den Raum in die Warteliste und startet ausschließlich diesen Raum, sofern zulässig.",
+      "fields": {
+        "area": {
+          "name": "HA-Bereich",
+          "description": "Genau ein DODENA-Raumgerät je Bereich; alternativ Raumgerät auswählen."
+        },
+        "device": {
+          "name": "DODENA-Raumgerät",
+          "description": "Alternative zur Bereichsauswahl. Nur eine Auswahlmethode verwenden."
+        },
+        "room": {
+          "name": "Interne Raum-ID (YAML / Altbestand)",
+          "description": "Nur für vorhandene YAML-Automationen. Keine Dreame-Segment-ID."
+        },
+        "cleaning_mode": {
+          "name": "Reinigungsmodus",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "cleaning_route": {
+          "name": "Reinigungsroute",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "suction_level": {
+          "name": "Saugkraft",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "water_volume": {
+          "name": "Wassermenge",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "custom_mopping_route": {
+          "name": "Individuelle Wischroute",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden. Normalwert muss explizit konfiguriert sein."
+        },
+        "wetness_level": {
+          "name": "Wischfeuchtigkeit",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden."
+        },
+        "cleaning_times": {
+          "name": "Reinigungsdurchgänge",
+          "description": "Optionaler einmaliger Wert. Leer lassen, um das Raumprofil zu verwenden."
+        },
+        "profile": {
+          "name": "Einmaliges Profil (YAML / Altbestand)",
+          "description": "Optional. Nicht zusammen mit einzelnen Profilfeldern verwenden."
+        }
+      }
+    },
+    "clean_all_now": {
+      "name": "Alle Räume jetzt reinigen",
+      "description": "Fordert alle aktiven zugeordneten Räume an und startet zulässige Sammelaufträge."
     }
   }
 }

@@ -166,23 +166,31 @@ class Manager:
             return result
 
     async def request(self, key, urgent=False, override=None):
-        if key not in self.rooms:
-            raise HomeAssistantError(f'Unknown room: {key}')
+        await self.request_many([key], urgent, override)
+
+    async def request_many(self, keys, urgent=False, override=None):
+        """Validate and persist an entire selection atomically, without dispatch."""
+        if (not isinstance(keys, (list, tuple)) or not keys
+                or any(not isinstance(key, str) or key not in self.rooms for key in keys)):
+            raise HomeAssistantError('Unknown or empty room selection')
         if type(urgent) is not bool:
             raise HomeAssistantError('Urgency must be a boolean')
+        keys = tuple(dict.fromkeys(keys))
+
         def enqueue(state):
-            if not model.room_enabled(state, key):
-                raise HomeAssistantError('Room is paused')
-            if override is not None:
-                self.enqueue_override(state, key, override, urgent)
-                state['rooms'][key]['last_request'] = utcnow()
-                return
-            if model.special(model.active_job(state, key)):
-                raise HomeAssistantError('Resolve the specialized active request first')
-            if 'profile_override' in (state['rooms'][key]['pending'] or {}):
-                raise HomeAssistantError('A one-time profile request is already queued')
-            model.request(state, key, utcnow(), urgent)
-            state['rooms'][key]['last_request'] = utcnow()
+            at = utcnow()
+            for key in keys:
+                if not model.room_enabled(state, key):
+                    raise HomeAssistantError(f'Room is paused: {key}')
+                if override is not None:
+                    self.enqueue_override(state, key, override, urgent)
+                else:
+                    if model.special(model.active_job(state, key)):
+                        raise HomeAssistantError('Resolve the specialized active request first')
+                    if 'profile_override' in (state['rooms'][key]['pending'] or {}):
+                        raise HomeAssistantError('A one-time profile request is already queued')
+                    model.request(state, key, at, urgent)
+                state['rooms'][key]['last_request'] = at
         await self.mutate(enqueue)
 
     async def room_enable(self, key, enabled):

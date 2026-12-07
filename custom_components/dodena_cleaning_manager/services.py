@@ -6,6 +6,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 from .const import DOMAIN
+from . import action_selection, profiles
 
 
 def loaded_manager(hass):
@@ -20,10 +21,18 @@ def loaded_manager(hass):
 def async_setup_services(hass):
     """Register once; actions remain discoverable while the entry is unloaded."""
     async def request(call):
-        await loaded_manager(hass).request(call.data['room'], call.data['urgent'], call.data.get('profile'))
+        manager = loaded_manager(hass)
+        keys = action_selection.resolve_rooms(hass, manager, call.data, multiple=True)
+        changes = action_selection.profile_changes(call.data)
+        if len(keys) == 1:
+            await manager.request(keys[0], call.data['urgent'], changes)
+        else:
+            await manager.request_many(keys, call.data['urgent'], changes)
 
     async def cancel(call):
-        await loaded_manager(hass).cancel(call.data['room'])
+        manager = loaded_manager(hass)
+        key, = action_selection.resolve_rooms(hass, manager, call.data)
+        await manager.cancel(key)
 
     async def resolve(call):
         await loaded_manager(hass).resolve(
@@ -37,16 +46,25 @@ def async_setup_services(hass):
     }))
 
     async def clean_room_now(call):
-        await loaded_manager(hass).clean_room_now(call.data['room'], call.data.get('profile'))
+        manager = loaded_manager(hass)
+        key, = action_selection.resolve_rooms(hass, manager, call.data)
+        await manager.clean_room_now(key, action_selection.profile_changes(call.data))
 
     async def clean_all_now(call):
         await loaded_manager(hass).clean_all_now()
 
-    room_schema = vol.Schema({vol.Required('room'): cv.string})
+    room_schema = vol.Schema({vol.Optional('room'): cv.string,
+                              vol.Optional('area'): cv.string,
+                              vol.Optional('device'): cv.string})
+    request_schema = vol.Schema({vol.Optional('room'): cv.string,
+                                 vol.Optional('areas'): action_selection.selection_ids,
+                                 vol.Optional('devices'): action_selection.selection_ids})
+    profile_fields = {vol.Optional(key): object for key in profiles.DEFAULTS}
+    profile_fields[vol.Optional('profile')] = dict
     async_register_admin_service(hass, DOMAIN, 'clean_room_now', clean_room_now,
-                                 room_schema.extend({vol.Optional('profile'): dict}))
+                                 room_schema.extend(profile_fields))
     async_register_admin_service(hass, DOMAIN, 'clean_all_now', clean_all_now, vol.Schema({}))
-    async_register_admin_service(hass, DOMAIN, 'request_cleaning', request, room_schema.extend({vol.Optional('urgent', default=False): bool, vol.Optional('profile'): dict}))
+    async_register_admin_service(hass, DOMAIN, 'request_cleaning', request, request_schema.extend({**profile_fields, vol.Optional('urgent', default=False): bool}))
     async_register_admin_service(hass, DOMAIN, 'cancel_request', cancel, room_schema)
     async_register_admin_service(hass, DOMAIN, 'resolve_batch', resolve, vol.Schema({
         vol.Required('robot'): cv.entity_id,

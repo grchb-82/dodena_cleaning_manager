@@ -283,6 +283,12 @@
       },
       "next_retry": {
         "name": "Earliest retry"
+      },
+      "waiting_room_names": {
+        "name": "Waiting rooms"
+      },
+      "running_room_names": {
+        "name": "Running rooms"
       }
     },
     "binary_sensor": {
@@ -374,6 +380,162 @@
         "intensive": "Intensive",
         "deep": "Deep"
       }
+    }
+  },
+  "services": {
+    "request_cleaning": {
+      "name": "Request cleaning",
+      "description": "Queue selected rooms without starting immediately.",
+      "fields": {
+        "areas": {
+          "name": "HA areas",
+          "description": "Exactly one DODENA room device per area; alternatively select the room device."
+        },
+        "devices": {
+          "name": "DODENA room devices",
+          "description": "Alternative to area selection. Use exactly one selection method."
+        },
+        "room": {
+          "name": "Legacy DODENA room ID",
+          "description": "For existing YAML automations only. Not a Dreame segment ID."
+        },
+        "urgent": {
+          "name": "Urgent",
+          "description": "Release the request at the next permitted automatic batch check."
+        },
+        "cleaning_mode": {
+          "name": "Cleaning mode",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "cleaning_route": {
+          "name": "Cleaning route",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "suction_level": {
+          "name": "Suction level",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "water_volume": {
+          "name": "Water volume",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "custom_mopping_route": {
+          "name": "Custom mopping route",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "wetness_level": {
+          "name": "Mop wetness",
+          "description": "Optional one-time value. Leave unset to use the room profile."
+        },
+        "cleaning_times": {
+          "name": "Cleaning passes",
+          "description": "Optional one-time value. Leave unset to use the room profile."
+        },
+        "profile": {
+          "name": "Legacy YAML profile",
+          "description": "Optional object for existing automations. Do not combine with individual profile fields."
+        }
+      }
+    },
+    "cancel_request": {
+      "name": "Cancel queued request",
+      "description": "Cancel a waiting request without stopping a running cleaning.",
+      "fields": {
+        "area": {
+          "name": "HA area",
+          "description": "Exactly one DODENA room device per area; alternatively select the room device."
+        },
+        "device": {
+          "name": "DODENA room device",
+          "description": "Alternative to area selection. Use exactly one selection method."
+        },
+        "room": {
+          "name": "Legacy DODENA room ID",
+          "description": "For existing YAML automations only. Not a Dreame segment ID."
+        }
+      }
+    },
+    "resolve_batch": {
+      "name": "Resolve batch",
+      "description": "Confirm only verified cleaned rooms; the other rooms will be requeued. The robot must be ready.",
+      "fields": {
+        "robot": {
+          "name": "Robot",
+          "description": "Select the robot with the unresolved batch."
+        },
+        "batch_id": {
+          "name": "Batch ID",
+          "description": "Exact ID of the unresolved batch."
+        },
+        "successful_rooms": {
+          "name": "Successfully cleaned room IDs",
+          "description": "Empty list means no unresolved room was successful. Only keys belonging to this batch."
+        }
+      }
+    },
+    "clean_now": {
+      "name": "Clean now",
+      "description": "Dispatch the current queue for available robots.",
+      "fields": {
+        "robot": {
+          "name": "Robot",
+          "description": "Optional for Clean now; select an assigned robot."
+        }
+      }
+    },
+    "clean_room_now": {
+      "name": "Clean room now",
+      "description": "Queue and attempt to start only the selected room, subject to all safety checks.",
+      "fields": {
+        "area": {
+          "name": "HA area",
+          "description": "Exactly one DODENA room device per area; alternatively select the room device."
+        },
+        "device": {
+          "name": "DODENA room device",
+          "description": "Alternative to area selection. Use exactly one selection method."
+        },
+        "room": {
+          "name": "Legacy DODENA room ID",
+          "description": "For existing YAML automations only. Not a Dreame segment ID."
+        },
+        "cleaning_mode": {
+          "name": "Cleaning mode",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "cleaning_route": {
+          "name": "Cleaning route",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "suction_level": {
+          "name": "Suction level",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "water_volume": {
+          "name": "Water volume",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "custom_mopping_route": {
+          "name": "Custom mopping route",
+          "description": "Optional one-time value. Leave unset to use the room profile. Normal value must be explicitly configured."
+        },
+        "wetness_level": {
+          "name": "Mop wetness",
+          "description": "Optional one-time value. Leave unset to use the room profile."
+        },
+        "cleaning_times": {
+          "name": "Cleaning passes",
+          "description": "Optional one-time value. Leave unset to use the room profile."
+        },
+        "profile": {
+          "name": "Legacy YAML profile",
+          "description": "Optional object for existing automations. Do not combine with individual profile fields."
+        }
+      }
+    },
+    "clean_all_now": {
+      "name": "Clean all rooms now",
+      "description": "Queue active assigned rooms and dispatch eligible batches."
     }
   }
 }

@@ -1,84 +1,228 @@
 request_cleaning:
-  name: Reinigung anfordern
-  description: Stellt einen Raum in die Warteschlange. Kein sofortiger Start.
   fields:
+    areas:
+      selector:
+        area:
+          multiple: true
+          device:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
+    devices:
+      selector:
+        device:
+          multiple: true
+          filter:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
     room:
-      name: Raum-ID
-      required: true
       example: kuche
       selector:
-        text:
+        text: {}
     urgent:
-      name: Dringend
-      description: Gibt den Raum beim nächsten regulären Sammeltermin frei, falls erlaubt.
       default: false
       selector:
-        boolean:
-          {}
+        boolean: {}
+    cleaning_mode:
+      selector:
+        select:
+          options:
+          - sweeping
+          - mopping
+          - sweeping_and_mopping
+          - mopping_after_sweeping
+          translation_key: room_cleaning_mode
+          mode: dropdown
+    cleaning_route:
+      selector:
+        select:
+          options:
+          - quick
+          - standard
+          - intensive
+          - deep
+          translation_key: room_cleaning_route
+          mode: dropdown
+    suction_level:
+      selector:
+        select:
+          options:
+          - quiet
+          - standard
+          - strong
+          - turbo
+          translation_key: room_suction_level
+          mode: dropdown
+    water_volume:
+      selector:
+        select:
+          options:
+          - low
+          - medium
+          - high
+          translation_key: room_water_volume
+          mode: dropdown
+    custom_mopping_route:
+      selector:
+        select:
+          options:
+          - 'off'
+          - standard
+          - intensive
+          - deep
+          translation_key: room_custom_mopping_route
+          mode: dropdown
+    wetness_level:
+      selector:
+        number:
+          min: 1
+          max: 32
+          step: 1
+          mode: box
+    cleaning_times:
+      selector:
+        number:
+          min: 1
+          max: 3
+          step: 1
+          mode: box
     profile:
-      name: Einmaliges Reinigungsprofil
-      description: Optional. Nur explizit konfigurierte Parameter mit unterstützten Werten überschreiben.
       example: '{"suction_level": "turbo", "cleaning_times": 2}'
       selector:
-        object:
+        object: {}
 cancel_request:
-  name: Wartenden Auftrag stornieren
-  description: Storniert nur den wartenden Auftrag, nicht die laufende Reinigung.
   fields:
+    area:
+      selector:
+        area:
+          multiple: false
+          device:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
+    device:
+      selector:
+        device:
+          multiple: false
+          filter:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
     room:
-      name: Raum-ID
-      required: true
       example: kuche
       selector:
-        text:
+        text: {}
 resolve_batch:
-  name: Sammelauftrag auswerten
-  description: Bestätigt ausschließlich tatsächlich gereinigte Räume; übrige Räume werden erneut eingeplant. Roboter muss bereit sein.
   fields:
     robot:
-      name: Roboter
       required: true
       selector:
         entity:
           domain: vacuum
     batch_id:
-      name: Sammelauftrag-ID
       required: true
       selector:
-        text:
+        text: null
     successful_rooms:
-      name: Erfolgreich gereinigte Raum-IDs
-      description: Leere Liste bedeutet kein Raum erfolgreich. Nur IDs dieses Sammelauftrags angeben.
       required: true
       example: '["kuche", "bad"]'
       selector:
-        object:
+        object: null
 clean_now:
-  name: Jetzt reinigen
-  description: Startet die aktuelle Warteliste sofort als Sammelauftrag je verfügbarem Roboter.
   fields:
     robot:
-      name: Roboter
-      description: Optional. Ohne Auswahl werden alle zugeordneten Roboter berücksichtigt.
       required: false
       selector:
         entity:
           domain: vacuum
 clean_room_now:
-  name: Raum jetzt reinigen
-  description: Stellt den Raum in die Warteliste und startet ausschließlich diesen Raum, sofern zulässig.
   fields:
-    room:
-      name: Raum-ID
-      required: true
+    area:
       selector:
-        text:
+        area:
+          multiple: false
+          device:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
+    device:
+      selector:
+        device:
+          multiple: false
+          filter:
+          - integration: dodena_cleaning_manager
+            manufacturer: DODENA
+            model: Cleaning room
+    room:
+      example: kuche
+      selector:
+        text: {}
+    cleaning_mode:
+      selector:
+        select:
+          options:
+          - sweeping
+          - mopping
+          - sweeping_and_mopping
+          - mopping_after_sweeping
+          translation_key: room_cleaning_mode
+          mode: dropdown
+    cleaning_route:
+      selector:
+        select:
+          options:
+          - quick
+          - standard
+          - intensive
+          - deep
+          translation_key: room_cleaning_route
+          mode: dropdown
+    suction_level:
+      selector:
+        select:
+          options:
+          - quiet
+          - standard
+          - strong
+          - turbo
+          translation_key: room_suction_level
+          mode: dropdown
+    water_volume:
+      selector:
+        select:
+          options:
+          - low
+          - medium
+          - high
+          translation_key: room_water_volume
+          mode: dropdown
+    custom_mopping_route:
+      selector:
+        select:
+          options:
+          - 'off'
+          - standard
+          - intensive
+          - deep
+          translation_key: room_custom_mopping_route
+          mode: dropdown
+    wetness_level:
+      selector:
+        number:
+          min: 1
+          max: 32
+          step: 1
+          mode: box
+    cleaning_times:
+      selector:
+        number:
+          min: 1
+          max: 3
+          step: 1
+          mode: box
     profile:
-      name: Einmaliges Reinigungsprofil
-      description: Optional. Nur explizit konfigurierte Parameter mit unterstützten Werten überschreiben.
       example: '{"suction_level": "turbo", "cleaning_times": 2}'
       selector:
-        object:
-clean_all_now:
-  name: Alle Räume jetzt reinigen
-  description: Fordert alle aktiven zugeordneten Räume an und startet zulässige Sammelaufträge.
+        object: {}
+clean_all_now: {}

@@ -1,14 +1,13 @@
 # Commit title
 
-v0.1.12 – Room Scheduling, Cleaning Outcomes and Retry Control
+v0.1.13 – Native Room Selection, Queue Visibility and Adaptive Branding
 
-# Extended description
+# Commit description
 
-- Preserve correlated room-specific failure reasons from Dreame history and skipped segments.
-- Settle positively identified room outcomes independently of unresolved batch members.
-- Prevent repeated result processing and conflicting confirmations after reloads.
-- Add configurable room start windows, weekday schedules and overnight ranges.
-- Add optional single-room manual window override while preserving robot restrictions.
-- Add persistent room result, failure, failure streak and retry timestamp sensors.
-- Add configurable retry delays and optional repeated-failure notifications.
-- Exclude time-blocked rooms from batch planning and recheck timing before dispatch.
+- Reject contradictory outcomes for previously settled batch members.
+- Add native Home Assistant area and DODENA room-device selectors for immediate cleaning, queued requests and cancellation.
+- Support atomic multi-room cleaning requests with strict target identity validation.
+- Add individual optional cleaning-profile fields to the action editor.
+- Expose waiting and unresolved room names, current dispatch blockers, last relevant start errors and temporal eligibility forecasts.
+- Add localized action descriptions and profile controls.
+- Ship transparent light and dark brand assets using the approved DODENA wordmark and robot artwork.

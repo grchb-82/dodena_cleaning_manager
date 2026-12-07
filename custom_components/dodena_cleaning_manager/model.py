@@ -191,6 +191,9 @@ def resolve(state, robot, batch_id, successful, now, *, outcomes=None, partial=F
     if outcomes is not None:
         if not set(outcomes) <= set(batch['jobs']):
             raise ValueError('Outcome room not in batch')
+        if any(outcomes[key]['result'] != settled[key]['result']
+               for key in set(outcomes) & set(settled)):
+            raise ValueError('Conflicting previously settled room outcome')
         keys = set(outcomes) - set(settled)
         if any(outcomes[key]['result'] not in ('success', 'failed')
                or (outcomes[key]['result'] == 'success') != (key in successful)
