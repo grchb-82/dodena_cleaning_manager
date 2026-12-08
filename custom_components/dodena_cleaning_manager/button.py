@@ -10,6 +10,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
     entities.append(CleanAllButton(m))
     entities.extend(CleanNowButton(m, robot) for robot in m.assigned_robots())
     reconcile_robot_buttons(hass, entry, m.assigned_robots())
+    if getattr(m, 'resources', None) and m.resources.robots():
+        from .resource_entities import resource_buttons
+        entities.extend(resource_buttons(m))
     async_add_entities(entities)
 
 

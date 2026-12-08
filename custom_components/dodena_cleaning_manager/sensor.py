@@ -7,6 +7,7 @@ from .room_config import mappings
 from .diagnostic_messages import describe
 from . import room_timing
 from .queue_overview import QueueOverview
+from . import due_forecast
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -23,6 +24,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.extend(RoomResult(m, key, field) for field in
                         ('last_result', 'last_failure', 'consecutive_failures'))
         entities.append(RetryTime(m, key))
+        entities.extend(RoomForecast(m, key, field) for field in RoomForecast.FIELDS)
+    if getattr(m, 'resources', None) and m.resources.robots():
+        from .resource_entities import resource_sensors
+        entities.extend(resource_sensors(m))
     async_add_entities(entities)
 
 
@@ -72,6 +77,34 @@ class RetryTime(ManagerEntity, SensorEntity):
     @property
     def native_value(self):
         return room_timing.next_retry(self.room, self.manager.rooms[self.key])
+
+
+class RoomForecast(ManagerEntity, SensorEntity):
+    FIELDS = {'due_at':'due', 'vacuum_due_at':'vacuum_due', 'mop_due_at':'mop_due',
+              'earliest_start_at':'earliest_start', 'remaining_hours':'remaining_hours',
+              'overdue_hours':'overdue_hours'}
+
+    def __init__(self, m, key, field):
+        super().__init__(m, key, field, field)
+        self.field = field
+        if field.endswith('_at'):
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        else:
+            self._attr_native_unit_of_measurement = 'h'
+            self._attr_suggested_display_precision = 2
+
+    def forecast(self):
+        return due_forecast.forecast(self.manager, self.key, datetime.now(timezone.utc))
+
+    @property
+    def native_value(self):
+        value = self.forecast()[self.FIELDS[self.field]]
+        return round(value, 2) if isinstance(value, float) else value
+
+    @property
+    def extra_state_attributes(self):
+        data = self.forecast()
+        return {key:data[key] for key in ('immediately_due_unknown','paused','pending','active','automatic_enabled')}
 
 
 class QueueSensor(ManagerEntity, SensorEntity):

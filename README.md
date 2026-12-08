@@ -1,6 +1,38 @@
 # DODENA Cleaning Manager
 
-Version **0.1.13 – Native Raumauswahl, Wartelistenübersicht und Light-/Dark-Mode-Branding (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.15 – Verbrauchserfassung und Wartungsmeldungen (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## Reinigungsprognosen je Raum
+
+Neue Zeitstempelsensoren zeigen **Nächste Reinigung fällig**, **Nächstes Saugen fällig**, **Nächstes Wischen fällig** und **Frühester möglicher Reinigungsstart**. Hinzu kommen Zeit bis Fälligkeit und Intervallüberschreitung in Stunden. Positive separate Intervalle haben Vorrang. Bei einem noch nie bestätigten Raum ohne gültigen Stornierungszeitpunkt ist die Fälligkeit sofort gegeben; ein künstlicher historischer Zeitstempel wird nicht erzeugt. Die Sensorattribute erläutern diesen Fall. Deaktivierte Intervalle ergeben keinen Fälligkeitstermin. Die Startprognose berücksichtigt Zeitfenster, Wiederholungswartezeiten und die nächste reguläre XX:30-Prüfung; sie ist keine Zusage eines tatsächlichen Starts.
+
+## Ressourcen und Wartung je Roboter
+
+Unter **Konfigurieren → Ressourcen und Wartung je Roboter** den Roboter auswählen, dann **Verbrauchserfassung und Tankkapazitäten** öffnen und das Ressourcenmanagement aktivieren. Nach dem Neuladen erscheint ein eigenes Gerät, z. B. „Herbert – DODENA Resources“. NFC, automatische Nachfüllannahme, Benachrichtigungen und Hersteller-Reset sind separat optional und anfangs ausgeschaltet.
+
+- Nutzbare Frischwasser-, Schmutzwasser- und Reinigungsmittelkapazität in Litern eingeben. 0 bedeutet unbekannt. Für einen Matrix10 Ultra können 5,5 l und 4 l nominale Startwerte sein; das tatsächlich nutzbare Volumen bis zur Warnung kann kleiner sein.
+- Erstmalig die vollständige Frischwasserbefüllung bzw. Schmutzwasserentleerung bestätigen. Dasselbe gilt für neue Beutel und vollständig aufgefülltes Reinigungsmittel. Vorher ist der aktuelle Bestand unbekannt. Vor dem ersten geeigneten vollständigen Lernzyklus sind auch Verbrauchsprognosen unbekannt.
+- Wasserlernen verwendet gewichtete Wischfläche und beobachtete Moppwäschen; der konfigurierbare Moppwaschfaktor ist eine Arbeitslastgewichtung, keine Literangabe. Die Wischfeuchtigkeit beeinflusst die Gewichtung (16 = neutral). Gemischte Aufträge benötigen belastbare Raumflächengewichte und bestätigte Raumergebnisse. Ohne eindeutige Aufteilung erfolgt keine Verbrauchskalibrierung.
+- Nur korrelierte DODENA-Aufträge zählen. Stationstätigkeit außerhalb der Auftragsbeobachtung und externe Reinigungen werden nicht zugerechnet. Neustarts oder unvollständige Beobachtungen können einen Lernzyklus ungültig machen. Frühzeitiges Auffüllen beginnt einen neuen Zyklus, liefert aber keinen vollständigen Kalibrierungspunkt.
+- „Frischwasser vollständig aufgefüllt“ setzt den geschätzten Bestand auf voll; „Schmutzwasser vollständig entleert“ setzt ihn auf leer. „Kompletter Wasserwechsel“ kombiniert beides. Die getrennten Bestätigungen für **vollen Schmutzwassertank entleert** und **vollen Staubbeutel gewechselt** sind nur für tatsächliche Vollzustände gedacht. Dreames `not_installed_or_full` und `check` werden nicht automatisch als voll gewertet.
+- Optionale automatische Nachfüllannahme erkennt das Ende einer beobachteten Frischwasserwarnung. Das ist eine Nutzerannahme, kein gemessener Vollstand. Bei Teilbefüllungen die Option ausgeschaltet lassen. Manuelle/NFC-Bestätigung ist jederzeit möglich; Doppelbestätigungen werden unterdrückt.
+- Hersteller-Restlebensdauer (Prozent/Stunden) ist von Schätzungen getrennt. Nur identifizierte Dreame-Quellen werden als solche angezeigt. Austauschprognosen benötigen einen beobachteten fallenden Zählerverlauf. Wartungszeitpunkte, Wechselanzahl, Durchschnittsintervalle und jüngste Ereignisse werden gespeichert.
+- Warnungen und Schätzungen sperren keine Reinigung. Die Hardware-Schutzfunktionen von Dreame bleiben maßgeblich. Eine Warnschwelle von 0 deaktiviert die rechnerische Prozentschwelle, nicht die Herstellermeldungen.
+
+### Verbrauchserfassung und Home Inventory
+
+Der Cleaning Manager erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise und Kosten werden in Home Inventory verwaltet; eine automatische Kopplung an Home Inventory ist nicht Bestandteil dieser Version. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
+
+### NFC-Wartung
+
+1. NFC-Tags in der HA-Companion-App registrieren/beschreiben (HA-Tag-Verwaltung).
+2. Die registrierte **Tag-ID** kopieren, nicht die Chip-Seriennummer.
+3. Unter **Konfigurieren → Ressourcen und Wartung je Roboter → NFC-Wartung** die IDs den gewünschten Aktionen zuordnen und NFC aktivieren. Leere Felder deaktivieren die Zuordnung; dieselbe ID darf nicht mehreren Aktionen oder Robotern zugeordnet sein.
+4. Nach tatsächlicher Wartung den Tag mit der Companion-App scannen. Der Empfang des HA-Ereignisses `tag_scanned` löst die gleiche lokale Wartungsbestätigung wie der Gerätebutton aus. Optional erlaubte Scanner-Geräte-IDs beschränken die Zuordnung, sind aber keine zusätzliche Zugriffskontrolle.
+
+Hersteller-Reset nur einschalten, wenn ausdrücklich gewünscht. Ein bestätigter Wartungsvorgang wird zuerst persistent gespeichert; erst danach darf bei einem eindeutig identifizierten, verfügbaren und ruhenden Roboter eine unterstützte Dreame-Reset-Aktion angefordert werden. Staubbeutel und Wasser erhalten keinen erfundenen Dreame-Reset. Die tatsächlichen Herstellerzähler bleiben die maßgebliche Rückmeldung. Bei einem Fehler wird der lokale Wartungsvorgang nicht rückgängig gemacht.
+
+Die Buttons für Wartung und Lernmodell sind auf dem Ressourcengerät verfügbar. Lernmodell zurücksetzen verwirft die Kalibrierung, ohne eine physische Wartung vorzutäuschen. Alle Liter- und Füllstandsangaben des Lernmodells sind Schätzungen. Herstellerwerte und reale Warnungen sind maßgeblich. Weitere Informationen in den Sensorattributen (Quelle, Anzahl Lernzyklen, Beobachtungsabdeckung, Status).
 
 ## Raumauswahl im Automationseditor
 
@@ -118,7 +150,7 @@ Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
-### Update auf 0.1.13
+### Update auf 0.1.15
 
 Backup erstellen, automatischen Versand deaktivieren und aktive Aufträge abschließen. Aktualisieren und HA neu starten. Die Integration nicht löschen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. Im Cleaning Manager zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
 

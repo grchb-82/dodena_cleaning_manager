@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results
 from .const import DOMAIN
+from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
 from .adapters.room_profiles import RoomProfiles, ProfileError, RoomSettingError
@@ -39,6 +40,7 @@ class Manager:
         self.task_unsub = None
         self.closing = False
         self.configuration_pending = False
+        self.resources = ResourceRuntime(self)
 
     async def load(self):
         loaded = await self.store.async_load()
@@ -87,6 +89,7 @@ class Manager:
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
             completion.resume(batch)
+        self.resources.load(next_state)
         await self.commit(next_state)
 
     async def commit(self, state):
@@ -114,10 +117,11 @@ class Manager:
             bus = getattr(self.hass, 'bus', None)
             if bus is not None:
                 self.task_unsub = bus.async_listen('dreame_vacuum_task_status', self.task_event)
+        self.resources.start()
 
     async def robot_changed(self, event):
         robot = event.data.get('entity_id')
-        if robot in self.state['active']:
+        if robot in self.state['active'] or self.resources.enabled(robot):
             await self.monitor(dt_util.utcnow(), only_robot=robot)
 
     async def task_event(self, event):
@@ -141,6 +145,7 @@ class Manager:
 
     async def stop(self):
         self.closing = True
+        self.resources.stop()
         if self.unsub:
             self.unsub()
             self.unsub = None
@@ -273,6 +278,7 @@ class Manager:
                     raise ValueError('Unknown or stale batch ID')
                 at = utcnow()
                 outcomes = room_results.manual_outcomes(batch, successful, at)
+                self.resources.invalidate(state, robot)
                 model.resolve(state, robot, batch_id, successful, at, outcomes=outcomes)
                 state.get('completion_errors', {}).pop(robot, None)
             except ValueError as exc:
@@ -359,6 +365,7 @@ class Manager:
                     evidence = batch['evidence'] = {'invalid': True, 'review': 'invalid_evidence'}
                 was_invalid = evidence.get('invalid', False)
                 snapshot = self.telemetry(robot)
+                self.resources.observe(batch, robot, snapshot)
                 successful = completion.evaluate(batch, snapshot, utcnow())
                 review = evidence.get('review') or batch.get('completion_review')
                 if not was_invalid and review in ('non_room_task', 'non_room_history'):
@@ -375,6 +382,7 @@ class Manager:
                             outcome['source'] = 'dreame'
                             if outcome['result'] == 'failed':
                                 outcome['code'] = 'not_completed'
+                    self.resources.finish(state, robot, batch, snapshot, successful, now)
                     model.resolve(state, robot, batch['id'], successful, at, outcomes=outcomes)
                     state.get('completion_errors', {}).pop(robot, None)
                     continue
@@ -383,6 +391,7 @@ class Manager:
                                   [key for key, item in outcomes.items() if item['result'] == 'success'],
                                   utcnow(), outcomes=outcomes, partial=True)
                     if robot not in state['active']:
+                        self.resources.invalidate(state, robot)
                         state.get('completion_errors', {}).pop(robot, None)
                         continue
                 if (snapshot.get('state') in ('docked', 'idle') and
@@ -390,10 +399,12 @@ class Manager:
                        or batch.get('status') == 'uncertain')):
                     code = review or 'dispatch_uncertain'
                     self.record_completion_error(state, robot, code, batch)
+            self.resources.poll(state, now, only_robot)
             if state != self.state:
                 previous = self.state
                 await self.commit(state)
                 await self.notify_failures(previous, state)
+                await self.resources.notify(previous, state)
             else:
                 # Refresh read-only capability and station diagnostics as well.
                 async_dispatcher_send(self.hass, self.signal)
@@ -836,6 +847,10 @@ class Manager:
                 await self.commit(state)
                 continue
             command_at = utcnow()
+            resource_batch = {}
+            if self.resources.enabled(robot):
+                resource_batch = deepcopy(batch)
+                self.resources.begin(resource_batch, robot, self.telemetry(robot), effective)
             _LOGGER.info('Batch %s: sending dreame_vacuum.vacuum_clean_segment to %s; map=%s segments=%s',
                          batch['id'], robot, sorted(str(value) for value in map_ids), segments)
             try:
@@ -850,6 +865,12 @@ class Manager:
             state = deepcopy(self.state)
             state['active'][robot].update(status=status, command_at=command_at,
                                           dispatch_service='dreame_vacuum.vacuum_clean_segment')
+            if resource_batch:
+                for key in ('resource_observation','resource_profile','resource_detergent','resource_interrupted'):
+                    if key in resource_batch:
+                        state['active'][robot][key] = resource_batch[key]
+                if status == 'uncertain':
+                    self.resources.invalidate(state, robot)
             if status == 'uncertain':
                 self.record_start_error(state, robot, 'dispatch_uncertain', send_error, batch['jobs'], batch)
             else:

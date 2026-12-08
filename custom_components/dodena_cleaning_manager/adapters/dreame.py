@@ -1,5 +1,6 @@
 """Dreame segment cleaning through the existing integration."""
 from homeassistant.helpers import entity_registry as er
+from ..resource_config import MATERIALS
 
 
 class DreameAdapter:
@@ -56,7 +57,15 @@ class DreameAdapter:
                   'self_clean_frequency': 'wash_frequency', 'self_clean_area': 'wash_area',
                   'self_clean_time': 'wash_time', 'clean_water_tank_status': 'clean_water',
                   'dirty_water_tank_status': 'dirty_water', 'detergent_status': 'detergent',
-                  'cleaning_mode': 'cleaning_mode', 'customized_cleaning': 'customized_cleaning'}
+                  'cleaning_mode': 'cleaning_mode', 'customized_cleaning': 'customized_cleaning',
+                  'self_wash_base_status': 'wash_status', 'auto_empty_status': 'empty_status',
+                  'dust_bag_status': 'dust_bag_status', 'low_water_warning': 'low_water_warning',
+                  'mopping_with_detergent': 'mopping_with_detergent', 'mop_washing_with_detergent': 'mop_washing_with_detergent',
+                  **{field:field for key in MATERIALS for field in (key+'_left',key+'_time_left')}}
+        resource_fields = {key + suffix for key in MATERIALS for suffix in ('_left','_time_left')}
+        resource_fields |= {'self_wash_base_status','auto_empty_status','dust_bag_status','low_water_warning',
+                            'clean_water_tank_status','dirty_water_tank_status','detergent_status'}
+        resource_switches = {'mopping_with_detergent','mop_washing_with_detergent'}
         matches = {key: [] for key in fields}
         for candidate in entries:
             if (candidate.platform != 'dreame_vacuum' or candidate.config_entry_id != entry.config_entry_id
@@ -76,9 +85,14 @@ class DreameAdapter:
             if domain != 'sensor':
                 keys = [k for k in keys if k not in ('cleaning_count', 'cleaning_history', 'task_status',
                                                      'error', 'battery_level')]
+            keys = [k for k in keys if (k not in resource_fields or domain == 'sensor')
+                    and (k not in resource_switches or domain == 'switch')]
             if keys:
                 key = max(keys, key=len)
                 matches[key].append(candidate.entity_id)
+        snapshot['resource_supported'] = [key for key in sorted(resource_fields) if len(matches[key]) == 1]
+        snapshot['resource_sources'] = {fields[key]:matches[key][0] for key in resource_fields | resource_switches
+                                        if len(matches[key]) == 1}
         for key, candidates in matches.items():
             if len(candidates) != 1:
                 continue

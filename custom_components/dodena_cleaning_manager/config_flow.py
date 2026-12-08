@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight, separate_intervals
-from . import room_config, capabilities, profiles, room_timing
+from . import room_config, capabilities, profiles, room_timing, resource_config as rc
 from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
@@ -92,7 +92,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         if self.rooms:
             menu.extend(['edit', 'room_timing_select', 'remove', 'alternative_room'])
         if self.robots:
-            menu.append('batch_robot')
+            menu.extend(['batch_robot', 'resource_robot'])
         return self.async_show_menu(step_id='init', menu_options=menu)
 
     @property
@@ -138,6 +138,67 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         return self.async_show_form(step_id='batch_policy',
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), current if user_input is None else user_input),
             errors=errors)
+
+    async def async_step_resource_robot(self, user_input=None):
+        if user_input is not None:
+            if user_input['robot'] not in self.robots:
+                return await self.async_step_init()
+            self.resource_robot = user_input['robot']
+            return await self.async_step_resource_menu()
+        return self.async_show_form(step_id='resource_robot', data_schema=vol.Schema({
+            vol.Required('robot'): vol.In(self.robots)}))
+
+    async def async_step_resource_settings(self, user_input=None):
+        return await self.resource_form('resource_settings', user_input, tuple(
+            key for key in rc.DEFAULTS if not key.startswith('tag_')
+            and key not in ('nfc_enabled', 'scanner_ids')))
+
+    async def async_step_resource_nfc(self, user_input=None):
+        return await self.resource_form('resource_nfc', user_input,
+            ('nfc_enabled', 'scanner_ids', *(f'tag_{key}' for key in rc.TAG_ACTIONS)))
+
+    async def async_step_resource_menu(self, user_input=None):
+        return self.async_show_menu(step_id='resource_menu', menu_options=[
+            'resource_settings', 'resource_nfc'])
+
+    async def resource_form(self, step, user_input, fields):
+        robot = self.resource_robot
+        if robot not in self.robots:
+            return await self.async_step_init()
+        policies = deepcopy(self.config_entry.options.get('resource_policies', {}))
+        current = rc.validate(policies.get(robot, {}))
+        errors = {}
+        if user_input is not None:
+            try:
+                changes = {k:v for k,v in user_input.items() if k in fields}
+                if step == 'resource_nfc':
+                    # Clearing an optional text input may omit it in HA's form.
+                    changes.update({k:'' for k in fields if isinstance(current[k],str) and k not in changes})
+                policies[robot] = rc.validate({**current, **changes})
+                policies = rc.validate_all(policies)
+            except ValueError:
+                errors['base'] = 'invalid_resource_settings'
+            else:
+                try:
+                    return await self.save_options(self.rooms, resource_policies=policies)
+                except HomeAssistantError:
+                    errors['base'] = 'configuration_busy'
+        schema = {}
+        for field in fields:
+            default = current[field]
+            key = vol.Optional(field) if isinstance(default,str) else vol.Optional(field, default=default)
+            if isinstance(default, bool):
+                schema[key] = bool
+            elif field.endswith('_capacity'):
+                schema[key] = selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=0, max=100,
+                    step=0.01, mode=selector.NumberSelectorMode.BOX))
+            elif field in ('warning_percent', 'wash_weight'):
+                schema[key] = number_selector(1 if field == 'wash_weight' else 0,100)
+            else:
+                schema[key] = str
+        return self.async_show_form(step_id=step, data_schema=self.add_suggested_values_to_schema(
+            vol.Schema(schema), current if user_input is None else user_input), errors=errors)
 
     def moisture_control(self, room):
         if not room.get('vacuum') or type(room.get('map_id')) is not int or room.get('alternatives'):

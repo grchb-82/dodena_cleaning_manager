@@ -8,7 +8,7 @@ from . import room_results
 def segment_set(value):
     if not isinstance(value, (list, tuple)) or any(type(v) is not int or not 1 <= v <= 255 for v in value):
         return None
-    return set(value)
+    return set(value) if len(set(value)) == len(value) else None
 
 
 def history_entries(snapshot):
@@ -266,6 +266,9 @@ def evaluate(batch, snapshot, now=None):
         evidence.update(invalid=True, review='non_room_task')
         return None
     active = segment_set(snapshot.get('active_segments'))
+    if (state in ('cleaning', 'returning', 'paused') and snapshot.get('active_segments') is not None and active is None):
+        evidence.update(invalid=True, review='unexpected_room_result')
+        return None
     if state == 'cleaning' or (evidence['matched'] and state in ('returning', 'paused')):
         if active and active != requested:
             evidence.update(invalid=True, review='different_active_segments')
@@ -276,7 +279,11 @@ def evaluate(batch, snapshot, now=None):
         # Only use a still-matching explicit segment list.
         if evidence['matched'] and active == requested:
             for field in ('completed', 'skipped'):
-                values = segment_set(snapshot.get(field + '_segments'))
+                raw = snapshot.get(field + '_segments')
+                values = segment_set(raw)
+                if raw is not None and values is None:
+                    evidence.update(invalid=True, review='unexpected_room_result')
+                    return None
                 if values is not None:
                     if not values <= requested:
                         evidence.update(invalid=True, review='unexpected_room_result')

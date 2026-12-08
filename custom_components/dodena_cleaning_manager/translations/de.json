@@ -22,7 +22,8 @@
           "discover": "Dreame-Raum erkennen",
           "alternative_room": "Ersatzroboter verwalten",
           "import_area": "HA-Bereich übernehmen",
-          "room_timing_select": "Raumzeitfenster und Wiederholungen"
+          "room_timing_select": "Raumzeitfenster und Wiederholungen",
+          "resource_robot": "Ressourcen und Wartung je Roboter"
         }
       },
       "edit": {
@@ -207,6 +208,59 @@
           "retry_minutes": "Frühester Wiederholungsversuch; regulärer Versand erfolgt zur nächsten zulässigen Sammelprüfung.",
           "failure_threshold": "Optionale Home-Assistant-Benachrichtigung beim Erreichen der Schwelle."
         }
+      },
+      "resource_robot": {
+        "title": "Roboter für Ressourcen wählen",
+        "data": {
+          "robot": "Roboter"
+        }
+      },
+      "resource_menu": {
+        "title": "Ressourcen und Wartung",
+        "menu_options": {
+          "resource_settings": "Verbrauchserfassung und Tankkapazitäten",
+          "resource_nfc": "NFC-Wartung"
+        }
+      },
+      "resource_settings": {
+        "title": "Ressourcenerfassung",
+        "description": "Kapazität = nutzbares Volumen bis zur Herstellerwarnung, 0 = unbekannt. Schätzwerte sperren keine Reinigung. Zuerst eine vollständige Befüllung bestätigen.",
+        "data": {
+          "enabled": "Ressourcenmanagement aktivieren",
+          "auto_refill": "Vollständige Befüllung annehmen, wenn Wassermangel endet",
+          "notify": "Wartungs- und Warnbenachrichtigungen aktivieren",
+          "reset_vendor": "Unterstützte Dreame-Zähler bei ausdrücklicher Bestätigung zurücksetzen",
+          "fresh_capacity": "Nutzbare Frischwasserkapazität (l)",
+          "dirty_capacity": "Nutzbare Schmutzwasserkapazität (l)",
+          "detergent_capacity": "Nutzbare Reinigungsmittelkapazität (l)",
+          "warning_percent": "Warnschwelle (%; 0 = aus)",
+          "wash_weight": "Moppwäsche-Lastäquivalent (m², kein gemessenes Volumen)"
+        }
+      },
+      "resource_nfc": {
+        "title": "NFC-Wartung",
+        "description": "Registrierte Home-Assistant-Tag-IDs eintragen, nicht die Chip-Seriennummer. Leer = ungenutzt. Optional erlaubte Scanner als kommagetrennte HA-Geräte-IDs. Jede Tag-ID muss eindeutig sein.",
+        "data": {
+          "nfc_enabled": "NFC-Wartung aktivieren",
+          "scanner_ids": "Erlaubte Scanner-Geräte-IDs",
+          "tag_fresh_water": "Frischwasser vollständig aufgefüllt",
+          "tag_dirty_water": "Schmutzwasser entleert",
+          "tag_dust_bag": "Staubbeutel gewechselt",
+          "tag_detergent": "Reinigungsmittel aufgefüllt",
+          "tag_filter": "Filter gewechselt",
+          "tag_main_brush": "Hauptbürste – Wartung bestätigen",
+          "tag_side_brush": "Seitenbürste – Wartung bestätigen",
+          "tag_mop_pad": "Wischpads – Wartung bestätigen",
+          "tag_tank_filter": "Tankfilter – Wartung bestätigen",
+          "tag_silver_ion": "Silberionenmodul – Wartung bestätigen",
+          "tag_sensor_dirty": "Sensorreinigung – Wartung bestätigen",
+          "tag_wheel": "Radwartung – Wartung bestätigen",
+          "tag_washboard_cleaning": "Waschplattenreinigung – Wartung bestätigen",
+          "tag_water_outlet_filter": "Wasserauslassfilter – Wartung bestätigen",
+          "tag_water_change": "Kompletter Wasserwechsel",
+          "tag_dirty_water_full": "Vollen Schmutzwassertank entleert (Kalibrierung)",
+          "tag_dust_bag_full": "Vollen Staubbeutel gewechselt (Kalibrierung)"
+        }
       }
     },
     "error": {
@@ -225,7 +279,8 @@
       "invalid_profile": "Ungültiges Profil: Wassermenge oder Feuchtigkeit sowie Reinigungsroute oder individuelle Wischroute auswählen, nicht beides.",
       "invalid_schedule": "Ungültiges separates Intervall; eine explizite Reinigungsart ist erforderlich.",
       "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut.",
-      "invalid_room_timing": "Ungültiger Zeitplan oder Wiederholungswert. Zeitformat HH:MM; Beginn und Ende müssen verschieden sein."
+      "invalid_room_timing": "Ungültiger Zeitplan oder Wiederholungswert. Zeitformat HH:MM; Beginn und Ende müssen verschieden sein.",
+      "invalid_resource_settings": "Ungültige Ressourcenwerte oder doppelte NFC-Tag-ID."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",
@@ -289,6 +344,336 @@
       },
       "running_room_names": {
         "name": "Laufende Räume"
+      },
+      "due_at": {
+        "name": "Nächste Reinigung fällig"
+      },
+      "vacuum_due_at": {
+        "name": "Nächstes Saugen fällig"
+      },
+      "mop_due_at": {
+        "name": "Nächstes Wischen fällig"
+      },
+      "earliest_start_at": {
+        "name": "Frühester möglicher Reinigungsstart"
+      },
+      "remaining_hours": {
+        "name": "Zeit bis Fälligkeit"
+      },
+      "overdue_hours": {
+        "name": "Intervallüberschreitung"
+      },
+      "fresh_water_percent": {
+        "name": "Frischwasser – Rest (%)"
+      },
+      "fresh_water_forecast": {
+        "name": "Frischwasser – Wartungsprognose"
+      },
+      "fresh_water_samples": {
+        "name": "Frischwasser – Kalibrierungszyklen"
+      },
+      "fresh_water_litres": {
+        "name": "Frischwasser – Geschätztes Volumen"
+      },
+      "fresh_water_maintenance": {
+        "name": "Frischwasser – Letzte Wartung"
+      },
+      "fresh_water_count": {
+        "name": "Frischwasser – Bestätigte Wartungen"
+      },
+      "fresh_water_duration": {
+        "name": "Frischwasser – Mittleres Wartungsintervall"
+      },
+      "dirty_water_percent": {
+        "name": "Schmutzwasser – Füllstand (%)"
+      },
+      "dirty_water_forecast": {
+        "name": "Schmutzwasser – Wartungsprognose"
+      },
+      "dirty_water_samples": {
+        "name": "Schmutzwasser – Kalibrierungszyklen"
+      },
+      "dirty_water_litres": {
+        "name": "Schmutzwasser – Geschätztes Volumen"
+      },
+      "dirty_water_maintenance": {
+        "name": "Schmutzwasser – Letzte Wartung"
+      },
+      "dirty_water_count": {
+        "name": "Schmutzwasser – Bestätigte Wartungen"
+      },
+      "dirty_water_duration": {
+        "name": "Schmutzwasser – Mittleres Wartungsintervall"
+      },
+      "dust_bag_percent": {
+        "name": "Staubbeutel – Rest (%)"
+      },
+      "dust_bag_forecast": {
+        "name": "Staubbeutel – Wartungsprognose"
+      },
+      "dust_bag_samples": {
+        "name": "Staubbeutel – Kalibrierungszyklen"
+      },
+      "dust_bag_maintenance": {
+        "name": "Staubbeutel – Letzte Wartung"
+      },
+      "dust_bag_count": {
+        "name": "Staubbeutel – Bestätigte Wartungen"
+      },
+      "dust_bag_duration": {
+        "name": "Staubbeutel – Mittleres Wartungsintervall"
+      },
+      "detergent_percent": {
+        "name": "Reinigungsmittel – Rest (%)"
+      },
+      "detergent_forecast": {
+        "name": "Reinigungsmittel – Wartungsprognose"
+      },
+      "detergent_samples": {
+        "name": "Reinigungsmittel – Kalibrierungszyklen"
+      },
+      "detergent_litres": {
+        "name": "Reinigungsmittel – Geschätztes Volumen"
+      },
+      "detergent_maintenance": {
+        "name": "Reinigungsmittel – Letzte Wartung"
+      },
+      "detergent_count": {
+        "name": "Reinigungsmittel – Bestätigte Wartungen"
+      },
+      "detergent_duration": {
+        "name": "Reinigungsmittel – Mittleres Wartungsintervall"
+      },
+      "filter_percent": {
+        "name": "Filter – Rest (%)"
+      },
+      "filter_forecast": {
+        "name": "Filter – Wartungsprognose"
+      },
+      "filter_hours": {
+        "name": "Filter – Hersteller-Reststunden"
+      },
+      "filter_maintenance": {
+        "name": "Filter – Letzte Wartung"
+      },
+      "filter_count": {
+        "name": "Filter – Bestätigte Wartungen"
+      },
+      "filter_duration": {
+        "name": "Filter – Mittleres Wartungsintervall"
+      },
+      "main_brush_percent": {
+        "name": "Hauptbürste – Rest (%)"
+      },
+      "main_brush_forecast": {
+        "name": "Hauptbürste – Wartungsprognose"
+      },
+      "main_brush_hours": {
+        "name": "Hauptbürste – Hersteller-Reststunden"
+      },
+      "main_brush_maintenance": {
+        "name": "Hauptbürste – Letzte Wartung"
+      },
+      "main_brush_count": {
+        "name": "Hauptbürste – Bestätigte Wartungen"
+      },
+      "main_brush_duration": {
+        "name": "Hauptbürste – Mittleres Wartungsintervall"
+      },
+      "side_brush_percent": {
+        "name": "Seitenbürste – Rest (%)"
+      },
+      "side_brush_forecast": {
+        "name": "Seitenbürste – Wartungsprognose"
+      },
+      "side_brush_hours": {
+        "name": "Seitenbürste – Hersteller-Reststunden"
+      },
+      "side_brush_maintenance": {
+        "name": "Seitenbürste – Letzte Wartung"
+      },
+      "side_brush_count": {
+        "name": "Seitenbürste – Bestätigte Wartungen"
+      },
+      "side_brush_duration": {
+        "name": "Seitenbürste – Mittleres Wartungsintervall"
+      },
+      "mop_pad_percent": {
+        "name": "Wischpads – Rest (%)"
+      },
+      "mop_pad_forecast": {
+        "name": "Wischpads – Wartungsprognose"
+      },
+      "mop_pad_hours": {
+        "name": "Wischpads – Hersteller-Reststunden"
+      },
+      "mop_pad_maintenance": {
+        "name": "Wischpads – Letzte Wartung"
+      },
+      "mop_pad_count": {
+        "name": "Wischpads – Bestätigte Wartungen"
+      },
+      "mop_pad_duration": {
+        "name": "Wischpads – Mittleres Wartungsintervall"
+      },
+      "tank_filter_percent": {
+        "name": "Tankfilter – Rest (%)"
+      },
+      "tank_filter_forecast": {
+        "name": "Tankfilter – Wartungsprognose"
+      },
+      "tank_filter_hours": {
+        "name": "Tankfilter – Hersteller-Reststunden"
+      },
+      "tank_filter_maintenance": {
+        "name": "Tankfilter – Letzte Wartung"
+      },
+      "tank_filter_count": {
+        "name": "Tankfilter – Bestätigte Wartungen"
+      },
+      "tank_filter_duration": {
+        "name": "Tankfilter – Mittleres Wartungsintervall"
+      },
+      "silver_ion_percent": {
+        "name": "Silberionenmodul – Rest (%)"
+      },
+      "silver_ion_forecast": {
+        "name": "Silberionenmodul – Wartungsprognose"
+      },
+      "silver_ion_hours": {
+        "name": "Silberionenmodul – Hersteller-Reststunden"
+      },
+      "silver_ion_maintenance": {
+        "name": "Silberionenmodul – Letzte Wartung"
+      },
+      "silver_ion_count": {
+        "name": "Silberionenmodul – Bestätigte Wartungen"
+      },
+      "silver_ion_duration": {
+        "name": "Silberionenmodul – Mittleres Wartungsintervall"
+      },
+      "sensor_dirty_percent": {
+        "name": "Sensorreinigung – Rest (%)"
+      },
+      "sensor_dirty_forecast": {
+        "name": "Sensorreinigung – Wartungsprognose"
+      },
+      "sensor_dirty_hours": {
+        "name": "Sensorreinigung – Hersteller-Reststunden"
+      },
+      "sensor_dirty_maintenance": {
+        "name": "Sensorreinigung – Letzte Wartung"
+      },
+      "sensor_dirty_count": {
+        "name": "Sensorreinigung – Bestätigte Wartungen"
+      },
+      "sensor_dirty_duration": {
+        "name": "Sensorreinigung – Mittleres Wartungsintervall"
+      },
+      "wheel_percent": {
+        "name": "Radwartung – Rest (%)"
+      },
+      "wheel_forecast": {
+        "name": "Radwartung – Wartungsprognose"
+      },
+      "wheel_hours": {
+        "name": "Radwartung – Hersteller-Reststunden"
+      },
+      "wheel_maintenance": {
+        "name": "Radwartung – Letzte Wartung"
+      },
+      "wheel_count": {
+        "name": "Radwartung – Bestätigte Wartungen"
+      },
+      "wheel_duration": {
+        "name": "Radwartung – Mittleres Wartungsintervall"
+      },
+      "washboard_cleaning_percent": {
+        "name": "Waschplattenreinigung – Rest (%)"
+      },
+      "washboard_cleaning_forecast": {
+        "name": "Waschplattenreinigung – Wartungsprognose"
+      },
+      "washboard_cleaning_hours": {
+        "name": "Waschplattenreinigung – Hersteller-Reststunden"
+      },
+      "washboard_cleaning_maintenance": {
+        "name": "Waschplattenreinigung – Letzte Wartung"
+      },
+      "washboard_cleaning_count": {
+        "name": "Waschplattenreinigung – Bestätigte Wartungen"
+      },
+      "washboard_cleaning_duration": {
+        "name": "Waschplattenreinigung – Mittleres Wartungsintervall"
+      },
+      "water_outlet_filter_percent": {
+        "name": "Wasserauslassfilter – Rest (%)"
+      },
+      "water_outlet_filter_forecast": {
+        "name": "Wasserauslassfilter – Wartungsprognose"
+      },
+      "water_outlet_filter_hours": {
+        "name": "Wasserauslassfilter – Hersteller-Reststunden"
+      },
+      "water_outlet_filter_maintenance": {
+        "name": "Wasserauslassfilter – Letzte Wartung"
+      },
+      "water_outlet_filter_count": {
+        "name": "Wasserauslassfilter – Bestätigte Wartungen"
+      },
+      "water_outlet_filter_duration": {
+        "name": "Wasserauslassfilter – Mittleres Wartungsintervall"
+      },
+      "resource_total_area": {
+        "name": "Gereinigte Fläche – Gesamt"
+      },
+      "resource_today_area": {
+        "name": "Gereinigte Fläche – Heute"
+      },
+      "resource_total_vacuum_area": {
+        "name": "Zugeordnete Saugfläche – Gesamt"
+      },
+      "resource_today_vacuum_area": {
+        "name": "Zugeordnete Saugfläche – Heute"
+      },
+      "resource_total_mop_area": {
+        "name": "Zugeordnete Wischfläche – Gesamt"
+      },
+      "resource_today_mop_area": {
+        "name": "Zugeordnete Wischfläche – Heute"
+      },
+      "resource_total_washes": {
+        "name": "Beobachtete Moppwäschen – Gesamt"
+      },
+      "resource_today_washes": {
+        "name": "Beobachtete Moppwäschen – Heute"
+      },
+      "resource_total_emptyings": {
+        "name": "Beobachtete Staubentleerungen – Gesamt"
+      },
+      "resource_today_emptyings": {
+        "name": "Beobachtete Staubentleerungen – Heute"
+      },
+      "resource_total_jobs": {
+        "name": "Erfasste Aufträge – Gesamt"
+      },
+      "resource_today_jobs": {
+        "name": "Erfasste Aufträge – Heute"
+      },
+      "resource_total_fresh_estimated_l": {
+        "name": "Geschätzter Frischwasserverbrauch – Gesamt"
+      },
+      "resource_today_fresh_estimated_l": {
+        "name": "Geschätzter Frischwasserverbrauch – Heute"
+      },
+      "resource_warnings": {
+        "name": "Ressourcenwarnungen"
+      },
+      "fresh_water_used": {
+        "name": "Geschätzter Frischwasserverbrauch seit Befüllung"
+      },
+      "fresh_water_rate": {
+        "name": "Gelernte Liter je Last-Einheit"
       }
     },
     "binary_sensor": {
@@ -325,6 +710,60 @@
       },
       "clean_all_now": {
         "name": "Alle Räume jetzt reinigen"
+      },
+      "confirm_fresh_water": {
+        "name": "Frischwasser vollständig aufgefüllt"
+      },
+      "confirm_dirty_water": {
+        "name": "Schmutzwasser entleert"
+      },
+      "confirm_dust_bag": {
+        "name": "Staubbeutel gewechselt"
+      },
+      "confirm_detergent": {
+        "name": "Reinigungsmittel aufgefüllt"
+      },
+      "confirm_filter": {
+        "name": "Filter gewechselt"
+      },
+      "confirm_main_brush": {
+        "name": "Hauptbürste – Wartung bestätigen"
+      },
+      "confirm_side_brush": {
+        "name": "Seitenbürste – Wartung bestätigen"
+      },
+      "confirm_mop_pad": {
+        "name": "Wischpads – Wartung bestätigen"
+      },
+      "confirm_tank_filter": {
+        "name": "Tankfilter – Wartung bestätigen"
+      },
+      "confirm_silver_ion": {
+        "name": "Silberionenmodul – Wartung bestätigen"
+      },
+      "confirm_sensor_dirty": {
+        "name": "Sensorreinigung – Wartung bestätigen"
+      },
+      "confirm_wheel": {
+        "name": "Radwartung – Wartung bestätigen"
+      },
+      "confirm_washboard_cleaning": {
+        "name": "Waschplattenreinigung – Wartung bestätigen"
+      },
+      "confirm_water_outlet_filter": {
+        "name": "Wasserauslassfilter – Wartung bestätigen"
+      },
+      "confirm_water_change": {
+        "name": "Kompletter Wasserwechsel"
+      },
+      "confirm_dirty_water_full": {
+        "name": "Vollen Schmutzwassertank entleert (Kalibrierung)"
+      },
+      "confirm_dust_bag_full": {
+        "name": "Vollen Staubbeutel gewechselt (Kalibrierung)"
+      },
+      "confirm_reset_learning": {
+        "name": "Ressourcen-Lernmodell zurücksetzen"
       }
     },
     "switch": {

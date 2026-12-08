@@ -22,7 +22,8 @@
           "discover": "Discover Dreame room",
           "alternative_room": "Manage fallback robots",
           "import_area": "Import HA area",
-          "room_timing_select": "Room windows and retries"
+          "room_timing_select": "Room windows and retries",
+          "resource_robot": "Resources and maintenance per robot"
         }
       },
       "edit": {
@@ -207,6 +208,59 @@
           "retry_minutes": "Earliest retry; scheduled dispatch occurs at the next eligible batch check.",
           "failure_threshold": "Optional Home Assistant persistent notification when the threshold is reached."
         }
+      },
+      "resource_robot": {
+        "title": "Choose resource robot",
+        "data": {
+          "robot": "Robot"
+        }
+      },
+      "resource_menu": {
+        "title": "Resources and maintenance",
+        "menu_options": {
+          "resource_settings": "Tracking and tank capacities",
+          "resource_nfc": "NFC maintenance"
+        }
+      },
+      "resource_settings": {
+        "title": "Resource tracking",
+        "description": "Capacity is usable volume up to the manufacturer warning, 0 = unknown. Estimates do not block dispatch. Start by confirming a full refill.",
+        "data": {
+          "enabled": "Enable resource tracking",
+          "auto_refill": "Assume full refill after low-water warning clears",
+          "notify": "Enable maintenance and warning notifications",
+          "reset_vendor": "Reset supported Dreame counters on explicit confirmation",
+          "fresh_capacity": "Usable fresh water capacity (L)",
+          "dirty_capacity": "Usable dirty water capacity (L)",
+          "detergent_capacity": "Usable detergent capacity (L)",
+          "warning_percent": "Warning threshold (%; 0 = off)",
+          "wash_weight": "Wash workload equivalent (m², not a measured volume)"
+        }
+      },
+      "resource_nfc": {
+        "title": "NFC maintenance",
+        "description": "Enter registered Home Assistant tag IDs, not the physical NFC chip serial. Empty means unused. Scanner allowlist is optional, comma-separated HA device IDs. Each tag must be unique.",
+        "data": {
+          "nfc_enabled": "Enable NFC maintenance",
+          "scanner_ids": "Allowed scanner device IDs",
+          "tag_fresh_water": "Fresh water completely refilled",
+          "tag_dirty_water": "Dirty water emptied",
+          "tag_dust_bag": "Dust bag replaced",
+          "tag_detergent": "Detergent refilled",
+          "tag_filter": "Filter replaced",
+          "tag_main_brush": "Confirm main brush maintenance",
+          "tag_side_brush": "Confirm side brush maintenance",
+          "tag_mop_pad": "Confirm mop pads maintenance",
+          "tag_tank_filter": "Confirm tank filter maintenance",
+          "tag_silver_ion": "Confirm silver ion module maintenance",
+          "tag_sensor_dirty": "Confirm sensor cleaning maintenance",
+          "tag_wheel": "Confirm wheel maintenance maintenance",
+          "tag_washboard_cleaning": "Confirm washboard cleaning maintenance",
+          "tag_water_outlet_filter": "Confirm water outlet filter maintenance",
+          "tag_water_change": "Complete water change",
+          "tag_dirty_water_full": "Full dirty tank emptied (calibration)",
+          "tag_dust_bag_full": "Full dust bag replaced (calibration)"
+        }
       }
     },
     "error": {
@@ -225,7 +279,8 @@
       "invalid_profile": "Invalid profile: choose either water volume or wetness, and either cleaning route or custom mopping route.",
       "invalid_schedule": "Invalid separate interval; an explicit cleaning mode is required.",
       "interval_conflict": "Interval changed while editing. Review the current value and retry.",
-      "invalid_room_timing": "Invalid schedule or retry value. Use HH:MM; start and end must differ."
+      "invalid_room_timing": "Invalid schedule or retry value. Use HH:MM; start and end must differ.",
+      "invalid_resource_settings": "Invalid resource values or duplicate NFC tag ID."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",
@@ -289,6 +344,336 @@
       },
       "running_room_names": {
         "name": "Running rooms"
+      },
+      "due_at": {
+        "name": "Next cleaning due"
+      },
+      "vacuum_due_at": {
+        "name": "Next vacuuming due"
+      },
+      "mop_due_at": {
+        "name": "Next mopping due"
+      },
+      "earliest_start_at": {
+        "name": "Earliest scheduled start"
+      },
+      "remaining_hours": {
+        "name": "Hours until due"
+      },
+      "overdue_hours": {
+        "name": "Hours overdue"
+      },
+      "fresh_water_percent": {
+        "name": "Fresh water – remaining (%)"
+      },
+      "fresh_water_forecast": {
+        "name": "Fresh water – service forecast"
+      },
+      "fresh_water_samples": {
+        "name": "Fresh water – calibration cycles"
+      },
+      "fresh_water_litres": {
+        "name": "Fresh water – estimated volume"
+      },
+      "fresh_water_maintenance": {
+        "name": "Fresh water – last service"
+      },
+      "fresh_water_count": {
+        "name": "Fresh water – confirmed services"
+      },
+      "fresh_water_duration": {
+        "name": "Fresh water – average service interval"
+      },
+      "dirty_water_percent": {
+        "name": "Dirty water – fill (%)"
+      },
+      "dirty_water_forecast": {
+        "name": "Dirty water – service forecast"
+      },
+      "dirty_water_samples": {
+        "name": "Dirty water – calibration cycles"
+      },
+      "dirty_water_litres": {
+        "name": "Dirty water – estimated volume"
+      },
+      "dirty_water_maintenance": {
+        "name": "Dirty water – last service"
+      },
+      "dirty_water_count": {
+        "name": "Dirty water – confirmed services"
+      },
+      "dirty_water_duration": {
+        "name": "Dirty water – average service interval"
+      },
+      "dust_bag_percent": {
+        "name": "Dust bag – remaining (%)"
+      },
+      "dust_bag_forecast": {
+        "name": "Dust bag – service forecast"
+      },
+      "dust_bag_samples": {
+        "name": "Dust bag – calibration cycles"
+      },
+      "dust_bag_maintenance": {
+        "name": "Dust bag – last service"
+      },
+      "dust_bag_count": {
+        "name": "Dust bag – confirmed services"
+      },
+      "dust_bag_duration": {
+        "name": "Dust bag – average service interval"
+      },
+      "detergent_percent": {
+        "name": "Detergent – remaining (%)"
+      },
+      "detergent_forecast": {
+        "name": "Detergent – service forecast"
+      },
+      "detergent_samples": {
+        "name": "Detergent – calibration cycles"
+      },
+      "detergent_litres": {
+        "name": "Detergent – estimated volume"
+      },
+      "detergent_maintenance": {
+        "name": "Detergent – last service"
+      },
+      "detergent_count": {
+        "name": "Detergent – confirmed services"
+      },
+      "detergent_duration": {
+        "name": "Detergent – average service interval"
+      },
+      "filter_percent": {
+        "name": "Filter – remaining (%)"
+      },
+      "filter_forecast": {
+        "name": "Filter – service forecast"
+      },
+      "filter_hours": {
+        "name": "Filter – manufacturer hours left"
+      },
+      "filter_maintenance": {
+        "name": "Filter – last service"
+      },
+      "filter_count": {
+        "name": "Filter – confirmed services"
+      },
+      "filter_duration": {
+        "name": "Filter – average service interval"
+      },
+      "main_brush_percent": {
+        "name": "Main brush – remaining (%)"
+      },
+      "main_brush_forecast": {
+        "name": "Main brush – service forecast"
+      },
+      "main_brush_hours": {
+        "name": "Main brush – manufacturer hours left"
+      },
+      "main_brush_maintenance": {
+        "name": "Main brush – last service"
+      },
+      "main_brush_count": {
+        "name": "Main brush – confirmed services"
+      },
+      "main_brush_duration": {
+        "name": "Main brush – average service interval"
+      },
+      "side_brush_percent": {
+        "name": "Side brush – remaining (%)"
+      },
+      "side_brush_forecast": {
+        "name": "Side brush – service forecast"
+      },
+      "side_brush_hours": {
+        "name": "Side brush – manufacturer hours left"
+      },
+      "side_brush_maintenance": {
+        "name": "Side brush – last service"
+      },
+      "side_brush_count": {
+        "name": "Side brush – confirmed services"
+      },
+      "side_brush_duration": {
+        "name": "Side brush – average service interval"
+      },
+      "mop_pad_percent": {
+        "name": "Mop pads – remaining (%)"
+      },
+      "mop_pad_forecast": {
+        "name": "Mop pads – service forecast"
+      },
+      "mop_pad_hours": {
+        "name": "Mop pads – manufacturer hours left"
+      },
+      "mop_pad_maintenance": {
+        "name": "Mop pads – last service"
+      },
+      "mop_pad_count": {
+        "name": "Mop pads – confirmed services"
+      },
+      "mop_pad_duration": {
+        "name": "Mop pads – average service interval"
+      },
+      "tank_filter_percent": {
+        "name": "Tank filter – remaining (%)"
+      },
+      "tank_filter_forecast": {
+        "name": "Tank filter – service forecast"
+      },
+      "tank_filter_hours": {
+        "name": "Tank filter – manufacturer hours left"
+      },
+      "tank_filter_maintenance": {
+        "name": "Tank filter – last service"
+      },
+      "tank_filter_count": {
+        "name": "Tank filter – confirmed services"
+      },
+      "tank_filter_duration": {
+        "name": "Tank filter – average service interval"
+      },
+      "silver_ion_percent": {
+        "name": "Silver ion module – remaining (%)"
+      },
+      "silver_ion_forecast": {
+        "name": "Silver ion module – service forecast"
+      },
+      "silver_ion_hours": {
+        "name": "Silver ion module – manufacturer hours left"
+      },
+      "silver_ion_maintenance": {
+        "name": "Silver ion module – last service"
+      },
+      "silver_ion_count": {
+        "name": "Silver ion module – confirmed services"
+      },
+      "silver_ion_duration": {
+        "name": "Silver ion module – average service interval"
+      },
+      "sensor_dirty_percent": {
+        "name": "Sensor cleaning – remaining (%)"
+      },
+      "sensor_dirty_forecast": {
+        "name": "Sensor cleaning – service forecast"
+      },
+      "sensor_dirty_hours": {
+        "name": "Sensor cleaning – manufacturer hours left"
+      },
+      "sensor_dirty_maintenance": {
+        "name": "Sensor cleaning – last service"
+      },
+      "sensor_dirty_count": {
+        "name": "Sensor cleaning – confirmed services"
+      },
+      "sensor_dirty_duration": {
+        "name": "Sensor cleaning – average service interval"
+      },
+      "wheel_percent": {
+        "name": "Wheel maintenance – remaining (%)"
+      },
+      "wheel_forecast": {
+        "name": "Wheel maintenance – service forecast"
+      },
+      "wheel_hours": {
+        "name": "Wheel maintenance – manufacturer hours left"
+      },
+      "wheel_maintenance": {
+        "name": "Wheel maintenance – last service"
+      },
+      "wheel_count": {
+        "name": "Wheel maintenance – confirmed services"
+      },
+      "wheel_duration": {
+        "name": "Wheel maintenance – average service interval"
+      },
+      "washboard_cleaning_percent": {
+        "name": "Washboard cleaning – remaining (%)"
+      },
+      "washboard_cleaning_forecast": {
+        "name": "Washboard cleaning – service forecast"
+      },
+      "washboard_cleaning_hours": {
+        "name": "Washboard cleaning – manufacturer hours left"
+      },
+      "washboard_cleaning_maintenance": {
+        "name": "Washboard cleaning – last service"
+      },
+      "washboard_cleaning_count": {
+        "name": "Washboard cleaning – confirmed services"
+      },
+      "washboard_cleaning_duration": {
+        "name": "Washboard cleaning – average service interval"
+      },
+      "water_outlet_filter_percent": {
+        "name": "Water outlet filter – remaining (%)"
+      },
+      "water_outlet_filter_forecast": {
+        "name": "Water outlet filter – service forecast"
+      },
+      "water_outlet_filter_hours": {
+        "name": "Water outlet filter – manufacturer hours left"
+      },
+      "water_outlet_filter_maintenance": {
+        "name": "Water outlet filter – last service"
+      },
+      "water_outlet_filter_count": {
+        "name": "Water outlet filter – confirmed services"
+      },
+      "water_outlet_filter_duration": {
+        "name": "Water outlet filter – average service interval"
+      },
+      "resource_total_area": {
+        "name": "cleaned area – total"
+      },
+      "resource_today_area": {
+        "name": "cleaned area – today"
+      },
+      "resource_total_vacuum_area": {
+        "name": "attributed vacuumed area – total"
+      },
+      "resource_today_vacuum_area": {
+        "name": "attributed vacuumed area – today"
+      },
+      "resource_total_mop_area": {
+        "name": "attributed mopped area – total"
+      },
+      "resource_today_mop_area": {
+        "name": "attributed mopped area – today"
+      },
+      "resource_total_washes": {
+        "name": "observed mop washes – total"
+      },
+      "resource_today_washes": {
+        "name": "observed mop washes – today"
+      },
+      "resource_total_emptyings": {
+        "name": "observed dust emptyings – total"
+      },
+      "resource_today_emptyings": {
+        "name": "observed dust emptyings – today"
+      },
+      "resource_total_jobs": {
+        "name": "accounted jobs – total"
+      },
+      "resource_today_jobs": {
+        "name": "accounted jobs – today"
+      },
+      "resource_total_fresh_estimated_l": {
+        "name": "estimated fresh water use – total"
+      },
+      "resource_today_fresh_estimated_l": {
+        "name": "estimated fresh water use – today"
+      },
+      "resource_warnings": {
+        "name": "Resource warnings"
+      },
+      "fresh_water_used": {
+        "name": "Estimated fresh water use since refill"
+      },
+      "fresh_water_rate": {
+        "name": "Learned litres per workload unit"
       }
     },
     "binary_sensor": {
@@ -325,6 +710,60 @@
       },
       "clean_all_now": {
         "name": "Clean all rooms now"
+      },
+      "confirm_fresh_water": {
+        "name": "Fresh water completely refilled"
+      },
+      "confirm_dirty_water": {
+        "name": "Dirty water emptied"
+      },
+      "confirm_dust_bag": {
+        "name": "Dust bag replaced"
+      },
+      "confirm_detergent": {
+        "name": "Detergent refilled"
+      },
+      "confirm_filter": {
+        "name": "Filter replaced"
+      },
+      "confirm_main_brush": {
+        "name": "Confirm main brush maintenance"
+      },
+      "confirm_side_brush": {
+        "name": "Confirm side brush maintenance"
+      },
+      "confirm_mop_pad": {
+        "name": "Confirm mop pads maintenance"
+      },
+      "confirm_tank_filter": {
+        "name": "Confirm tank filter maintenance"
+      },
+      "confirm_silver_ion": {
+        "name": "Confirm silver ion module maintenance"
+      },
+      "confirm_sensor_dirty": {
+        "name": "Confirm sensor cleaning maintenance"
+      },
+      "confirm_wheel": {
+        "name": "Confirm wheel maintenance maintenance"
+      },
+      "confirm_washboard_cleaning": {
+        "name": "Confirm washboard cleaning maintenance"
+      },
+      "confirm_water_outlet_filter": {
+        "name": "Confirm water outlet filter maintenance"
+      },
+      "confirm_water_change": {
+        "name": "Complete water change"
+      },
+      "confirm_dirty_water_full": {
+        "name": "Full dirty tank emptied (calibration)"
+      },
+      "confirm_dust_bag_full": {
+        "name": "Full dust bag replaced (calibration)"
+      },
+      "confirm_reset_learning": {
+        "name": "Reset resource learning"
       }
     },
     "switch": {
