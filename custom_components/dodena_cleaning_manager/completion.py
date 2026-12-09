@@ -4,6 +4,12 @@ import math
 import re
 from . import room_results
 
+BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
+              'washing', 'washing_paused', 'returning_to_wash',
+              'returning_to_wash_paused', 'returning_to_empty',
+              'returning_to_empty_paused', 'segment_cleaning', 'zone_cleaning',
+              'spot_cleaning', 'mapping', 'cruising', 'shortcut_task')
+
 
 def segment_set(value):
     if not isinstance(value, (list, tuple)) or any(type(v) is not int or not 1 <= v <= 255 for v in value):
@@ -136,14 +142,23 @@ def record_completion_event(batch, snapshot, data, at):
             or any(kind in status for kind in ('zone', 'spot', 'auto_clean', 'mapping', 'cruise'))):
         evidence.update(invalid=True, review='non_room_task')
         return True
-    if active and active != requested:
-        evidence.update(invalid=True, review='different_active_segments')
+    if active and not active <= requested:
+        evidence.update(invalid=True, review='different_active_segments',
+                        observed_segments=sorted(active))
         return True
-    if active != requested:
-        return False
-    if skipped is None or not skipped <= requested:
+    if (data.get('active_segments') is not None and active is None
+            or skipped is None or not skipped <= requested):
         evidence.update(invalid=True, review='unexpected_room_result')
         return True
+    if active != requested:
+        # A partial terminal event cannot establish a full-group result or
+        # supersede an earlier exact terminal event. Negative partial events
+        # are ambiguous too: do not infer success from their absence elsewhere.
+        if active and (evidence.get('completed_event') or skipped):
+            evidence.update(invalid=True, review='conflicting_completion_event',
+                            observed_segments=sorted(active))
+            return True
+        return False
     if not positive_measure(data.get('cleaned_area'), 'm²') or not positive_measure(data.get('cleaning_time'), 'min'):
         return False
     result = {'at': at, 'segments': sorted(active), 'skipped': sorted(skipped)}
@@ -270,14 +285,17 @@ def evaluate(batch, snapshot, now=None):
         evidence.update(invalid=True, review='unexpected_room_result')
         return None
     if state == 'cleaning' or (evidence['matched'] and state in ('returning', 'paused')):
-        if active and active != requested:
-            evidence.update(invalid=True, review='different_active_segments')
+        if active and (not active <= requested or
+                       (not evidence['matched'] and active != requested)):
+            evidence.update(invalid=True, review='different_active_segments',
+                            observed_segments=sorted(active))
             return None
         if active == requested and state == 'cleaning':
             evidence['matched'] = True
         # Dreame may publish the last segment completion while returning.
-        # Only use a still-matching explicit segment list.
-        if evidence['matched'] and active == requested:
+        # A subset may describe progress or a different command. Tolerate it
+        # after a matched start, but only collect results with the full list.
+        if evidence['matched'] and active:
             for field in ('completed', 'skipped'):
                 raw = snapshot.get(field + '_segments')
                 values = segment_set(raw)
@@ -288,11 +306,17 @@ def evaluate(batch, snapshot, now=None):
                     if not values <= requested:
                         evidence.update(invalid=True, review='unexpected_room_result')
                         return None
-                    evidence[field] = sorted(set(evidence[field]) | values)
+                    if active == requested:
+                        evidence[field] = sorted(set(evidence[field]) | values)
     if state not in ('docked', 'idle') or count != evidence['count'] + 1:
         return None
     if task != 'completed':
         evidence['review'] = 'waiting_for_completed_task_status'
+        return None
+    if (any(snapshot.get(key) is not None and snapshot[key] is not False for key in BUSY_FLAGS)
+            or snapshot.get('wash_status') in ('washing', 'paused')
+            or snapshot.get('empty_status') == 'active'):
+        evidence['review'] = 'waiting_for_terminal_idle'
         return None
     # Dreame history uses whole seconds. A start in the same second as the
     # command must not be excluded by its fractional HA timestamp. Fresh
@@ -337,11 +361,17 @@ def evaluate(batch, snapshot, now=None):
     blocked_ids = set()
     reasons = {}
     for key in blocked:
-        if (not isinstance(key, str) or len(key) > 3 or not key.isascii()
-                or not key.isdecimal() or not 1 <= int(key) <= 255):
+        # HA state attributes may preserve native Dreame integer keys;
+        # JSON-restored history may represent those same IDs as strings.
+        if type(key) is int:
+            segment = key
+        elif isinstance(key, str) and len(key) <= 3 and key.isascii() and key.isdecimal():
+            segment = int(key)
+        else:
+            segment = 0
+        if not 1 <= segment <= 255:
             evidence['review'] = 'invalid_blocked_rooms'
             return None
-        segment = int(key)
         if segment in blocked_ids:
             evidence['review'] = 'invalid_blocked_rooms'
             return None

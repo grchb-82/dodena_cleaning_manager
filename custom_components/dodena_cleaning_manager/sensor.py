@@ -6,7 +6,7 @@ from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 from .diagnostic_messages import describe
 from . import room_timing
-from .queue_overview import QueueOverview
+from .queue_overview import QueueOverview, review_required
 from . import due_forecast
 
 
@@ -14,7 +14,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
     entities = [QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m),
                 CompletionErrorSensor(m), ProfileWarningSensor(m),
-                RoomNamesSensor(m, False), RoomNamesSensor(m, True)]
+                RoomNamesSensor(m, False), RoomNamesSensor(m, True), RoomNamesSensor(m, True, review=True)]
     timestamps = [('last_request', 'Letzter Reinigungsauftrag'),
                   ('last_success', 'Letzte erfolgreiche Reinigung'),
                   ('last_cancel', 'Letzte Stornierung'), ('last_vacuum', 'Letztes Saugen'),
@@ -146,8 +146,12 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 if field in job:
                     pending[key][field] = deepcopy(job[field])
         active = overview.active_rooms()
+        review = {key: item for key, item in active.items() if item['status'] == 'review_required'}
+        running = {key: item for key, item in active.items() if key not in review}
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot'],
-                'running_rooms': active, 'running_count': len(active),
+                'running_rooms': running, 'running_count': len(running),
+                'review_rooms': review, 'review_count': len(review),
+                'reserved_rooms': active, 'reserved_count': len(active),
                 'automatic_dispatch_enabled': self.manager.state['enabled'],
                 'eligible_count': sum(item['automatic_batch_eligible'] for item in pending.values())}
 
@@ -155,14 +159,17 @@ class QueueSensor(ManagerEntity, SensorEntity):
 class RoomNamesSensor(ManagerEntity, SensorEntity):
     """Compact name list on the central device; full names in attributes."""
 
-    def __init__(self, m, running):
-        super().__init__(m, None, 'running_room_names' if running else 'waiting_room_names', '')
+    def __init__(self, m, running, *, review=False):
+        kind = 'review_room_names' if review else 'running_room_names' if running else 'waiting_room_names'
+        super().__init__(m, None, kind, '')
         self.running = running
+        self.review = review
         self._attr_icon = 'mdi:robot-vacuum' if running else 'mdi:clipboard-list-outline'
 
     def room_names(self):
         if self.running:
             keys = [key for batch in self.manager.state['active'].values()
+                    if review_required(batch) == self.review
                     for key in batch['jobs'] if key not in batch.get('settled', {})]
         else:
             keys = [key for key, room in self.manager.state['rooms'].items() if room['pending']]
@@ -195,12 +202,14 @@ class BatchSensor(ManagerEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return len(self.manager.state['active'])
+        return sum(not review_required(batch) for batch in self.manager.state['active'].values())
 
     @property
     def extra_state_attributes(self):
         # Publish a snapshot, not mutable references into the persisted queue.
-        return {'batches': deepcopy(self.manager.state['active'])}
+        batches = self.manager.state['active']
+        return {'batches': deepcopy(batches), 'reserved_count': len(batches),
+                'review_count': sum(review_required(batch) for batch in batches.values())}
 
 
 class CapabilitySensor(ManagerEntity, SensorEntity):

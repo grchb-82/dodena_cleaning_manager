@@ -10,7 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results
+from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery
 from .const import DOMAIN
 from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
@@ -88,6 +88,7 @@ class Manager:
                 raise HomeAssistantError('Invalid persisted partial batch results; restore a valid backup')
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
+            batch.pop('recovery_dock', None)
             completion.resume(batch)
         self.resources.load(next_state)
         await self.commit(next_state)
@@ -286,6 +287,7 @@ class Manager:
             previous = self.state
             await self.commit(state)
             await self.notify_failures(previous, state)
+            await self.notify_completion_reviews(previous, state)
 
     @staticmethod
     def window_is_open(slot):
@@ -367,6 +369,7 @@ class Manager:
                 snapshot = self.telemetry(robot)
                 self.resources.observe(batch, robot, snapshot)
                 successful = completion.evaluate(batch, snapshot, utcnow())
+                evidence = batch.get('evidence') or {}
                 review = evidence.get('review') or batch.get('completion_review')
                 if not was_invalid and review in ('non_room_task', 'non_room_history'):
                     self.record_start_error(state, robot, review,
@@ -394,20 +397,79 @@ class Manager:
                         self.resources.invalidate(state, robot)
                         state.get('completion_errors', {}).pop(robot, None)
                         continue
+                # No positive inference from an expired or ambiguous command.
+                # Release only after continuous explicit terminal observations.
+                at = utcnow()
+                if batch_recovery.observe(batch, snapshot, at):
+                    retry = batch_recovery.retry_outcomes(batch, at)
+                    self.resources.invalidate(state, robot)
+                    self.record_completion_error(state, robot, 'completion_unconfirmed', batch)
+                    issue = state['completion_errors'][robot]
+                    issue.update(recovered=True, original_code=review or 'completion_unconfirmed')
+                    model.resolve(state, robot, batch['id'], [], at, outcomes=retry)
+                    continue
                 if (snapshot.get('state') in ('docked', 'idle') and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
                     code = review or 'dispatch_uncertain'
                     self.record_completion_error(state, robot, code, batch)
+                    # Notify once when a stale unresolved batch prevents unrelated
+                    # waiting work for this robot. Ordinary brief history delays
+                    # do not warrant a persistent notification.
+                    if (batch_recovery.old_enough(batch, at) and
+                            any(room.get('pending') and not model.in_flight(state, key)
+                                and any(item['vacuum'] == robot for item in room_config.mappings(self.rooms[key]))
+                                for key, room in state['rooms'].items() if key in self.rooms)):
+                        state['completion_errors'][robot]['blocked_queue'] = True
             self.resources.poll(state, now, only_robot)
             if state != self.state:
                 previous = self.state
                 await self.commit(state)
                 await self.notify_failures(previous, state)
+                await self.notify_completion_reviews(previous, state)
                 await self.resources.notify(previous, state)
             else:
                 # Refresh read-only capability and station diagnostics as well.
                 async_dispatcher_send(self.hass, self.signal)
+
+    async def notify_completion_reviews(self, previous, state):
+        """One notification per blocked batch, updated after safe release."""
+        current = state.get('completion_errors', {})
+        for robot, old in previous.get('completion_errors', {}).items():
+            if (old.get('blocked_queue') and not old.get('recovered')
+                    and old.get('batch_id') != current.get(robot, {}).get('batch_id')):
+                try:
+                    await self.hass.services.async_call('persistent_notification', 'dismiss', {
+                        'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{old["batch_id"]}'
+                    }, blocking=False)
+                except Exception:
+                    _LOGGER.exception('Unable to dismiss resolved completion review: %s', robot)
+        for robot, issue in state.get('completion_errors', {}).items():
+            old = previous.get('completion_errors', {}).get(robot, {})
+            same = old.get('batch_id') == issue.get('batch_id')
+            recovered = issue.get('recovered') is True
+            if recovered:
+                if same and old.get('recovered'):
+                    continue
+            elif not issue.get('blocked_queue') or (same and old.get('blocked_queue')):
+                continue
+            try:
+                language = getattr(getattr(self.hass, 'config', None), 'language', 'en')
+                names = ', '.join(self.rooms[key].get('name', key) for key in issue['rooms'])
+                if recovered:
+                    message = describe(issue, language)
+                else:
+                    prefix = ('Warteliste durch ungeklärten Auftrag blockiert.'
+                              if str(language).lower().startswith('de') else
+                              'Queue blocked by an unresolved cleaning batch.')
+                    message = f'{prefix} {describe(issue, language)}'
+                await self.hass.services.async_call('persistent_notification', 'create', {
+                    'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{issue["batch_id"]}',
+                    'title': 'DODENA Cleaning Manager',
+                    'message': f'{robot}: {message} {names}',
+                }, blocking=False)
+            except Exception:
+                _LOGGER.exception('Unable to notify about completion review: %s', robot)
 
     async def notify_failures(self, previous, state):
         """Optional HA persistent notification once per failure streak.
@@ -446,6 +508,11 @@ class Manager:
         errors[robot] = {'at': utcnow(), 'code': code, 'batch_id': batch['id'],
                          'rooms': unresolved,
                          'segments': [batch['jobs'][key]['segment'] for key in unresolved]}
+        if previous.get('batch_id') == batch['id'] and previous.get('blocked_queue'):
+            errors[robot]['blocked_queue'] = True
+        observed = (batch.get('evidence') or {}).get('observed_segments')
+        if completion.segment_set(observed) is not None:
+            errors[robot]['observed_segments'] = list(observed)
         _LOGGER.warning('Cleaning completion %s: %s; batch=%s', robot, code, batch['id'])
 
     async def tick(self, now):

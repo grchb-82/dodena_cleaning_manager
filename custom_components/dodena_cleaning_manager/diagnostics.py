@@ -1,0 +1,51 @@
+"""Compact HA diagnostics without maps, network details or NFC identifiers."""
+import math
+
+from .batch_recovery import BUSY_FLAGS
+from .completion import history_entries, segment_set
+
+
+def scalar(value):
+    """Only bounded, JSON-safe scalar values from the allowlisted fields."""
+    if type(value) is str:
+        return value[:160]
+    if type(value) is bool or value is None:
+        return value
+    if type(value) in (int, float) and abs(value) <= 1e15 and math.isfinite(value):
+        return value
+    return None
+
+
+async def async_get_config_entry_diagnostics(hass, entry):
+    manager = entry.runtime_data
+    # Keep one coherent queue snapshot; no awaits, physical commands or cloud calls.
+    result = {'robots': [], 'waiting_count': sum(bool(room.get('pending'))
+                                               for room in manager.state['rooms'].values())}
+    for index, robot in enumerate(sorted(manager.assigned_robots()), 1):
+        snapshot = manager.telemetry(robot)
+        batch = manager.state['active'].get(robot, {})
+        evidence = batch.get('evidence') or {}
+        row = {'robot': index, 'telemetry': {key: scalar(snapshot.get(key)) for key in
+                ('state', 'map_id', 'count', 'task_status', 'error', 'wash_status',
+                 'empty_status', 'docked', *BUSY_FLAGS)},
+               'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status')},
+               'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
+               'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
+               'evidence': {key: scalar(evidence.get(key)) for key in ('map_id', 'count', 'history_at',
+                       'matched', 'invalid', 'review')},
+               'history': []}
+        for key in ('completed', 'skipped', 'observed_segments'):
+            values = segment_set(evidence.get(key))
+            row['evidence'][key] = sorted(values) if values is not None else None
+        marker = batch.get('recovery_dock') or {}
+        row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count')}
+        issue = manager.state.get('completion_errors', {}).get(robot, {})
+        row['last_completion_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at', 'recovered', 'original_code')}
+        for key in ('active_segments', 'completed_segments', 'skipped_segments'):
+            values = segment_set(snapshot.get(key))
+            row['telemetry'][key] = sorted(values) if values is not None else None
+        for item in sorted(history_entries(snapshot), key=lambda r: r['timestamp'], reverse=True)[:5]:
+            row['history'].append({key: scalar(item.get(key)) for key in
+                                   ('timestamp', 'completed', 'status', 'cleaned_area', 'cleaning_time')})
+        result['robots'].append(row)
+    return result

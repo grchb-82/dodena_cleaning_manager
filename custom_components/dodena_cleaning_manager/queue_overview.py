@@ -27,6 +27,16 @@ def label(code, language):
     return LABELS.get(code, code) if str(language).lower().startswith('de') else code.replace('_', ' ').capitalize()
 
 
+def review_required(batch):
+    evidence = batch.get('evidence') or {}
+    review = batch.get('completion_review') or evidence.get('review')
+    return bool(batch.get('status') == 'uncertain' or evidence.get('invalid')
+                or batch.get('recovery_dock')
+                or (review and review not in ('recovery_pending', 'waiting_for_telemetry',
+                                              'waiting_for_fresh_history', 'waiting_for_completed_task_status',
+                                              'waiting_for_terminal_idle')))
+
+
 def scheduled_slots(start, zone):
     """Yield the next eight days of actual local XX:30 instants in UTC.
 
@@ -174,10 +184,7 @@ class QueueOverview:
         for robot, batch in self.state['active'].items():
             evidence = batch.get('evidence') or {}
             review = batch.get('completion_review') or evidence.get('review')
-            status = ('review_required' if batch['status'] == 'uncertain' or evidence.get('invalid')
-                      or (review and review not in ('recovery_pending', 'waiting_for_telemetry',
-                                                   'waiting_for_fresh_history', 'waiting_for_completed_task_status'))
-                      else batch['status'])
+            status = 'review_required' if review_required(batch) else batch['status']
             for key, job in batch['jobs'].items():
                 if key in batch.get('settled', {}):
                     continue

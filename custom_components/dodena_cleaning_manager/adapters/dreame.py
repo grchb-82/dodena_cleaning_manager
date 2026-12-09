@@ -1,6 +1,7 @@
 """Dreame segment cleaning through the existing integration."""
 from homeassistant.helpers import entity_registry as er
 from ..resource_config import MATERIALS
+from ..completion import BUSY_FLAGS
 
 
 class DreameAdapter:
@@ -46,7 +47,7 @@ class DreameAdapter:
             return {}
         attrs = state.attributes
         snapshot = {key: attrs.get(key) for key in ('active_segments', 'completed_segments',
-                    'skipped_segments', 'current_segment')}
+                    'skipped_segments', 'current_segment', 'docked', *BUSY_FLAGS)}
         snapshot.update(state=state.state, map_id=attrs.get('selected_map_id'))
         if not entry.device_id:
             return snapshot

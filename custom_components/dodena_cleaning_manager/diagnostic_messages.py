@@ -13,6 +13,7 @@ GERMAN = {
     'blocked_by_obstacle': 'Raum durch Hindernis blockiert.',
     'blocked': 'Raum blockiert.',
     'skipped': 'Raum übersprungen.',
+    'completion_unconfirmed': 'Auftragsabschluss nicht nachweisbar. Unbestätigte Räume wurden erneut eingereiht.',
     'manual_not_confirmed': 'Reinigung bei manueller Auswertung nicht bestätigt.',
     'not_completed': 'Reinigung nicht abgeschlossen.',
     'conflicting_room_outcome': 'Neue Abschlussdaten widersprechen einem bereits verbuchten Raumergebnis.',
@@ -33,6 +34,7 @@ GERMAN = {
     'recovery_pending': 'Gespeicherte Auftragsnachweise werden nach dem Neustart abgeglichen.',
     'waiting_for_telemetry': 'Warte auf verfügbare Roboterdaten.',
     'waiting_for_fresh_history': 'Warte auf einen neuen passenden Reinigungsverlauf.',
+    'waiting_for_terminal_idle': 'Warte auf das Ende der Roboter- oder Stationsaktivität.',
     'waiting_for_completed_task_status': 'Warte auf den Abschlussstatus des Roboters.',
     'no_usable_baseline': 'Vor dem Start waren keine eindeutigen Vergleichsdaten verfügbar.',
     'map_counter_or_availability_changed': 'Karte oder Reinigungszähler passen nicht zum Auftrag.',
@@ -47,7 +49,7 @@ GERMAN = {
     'history_map_mismatch': 'Karte des Reinigungsverlaufs stimmt nicht überein.',
     'invalid_blocked_rooms': 'Angaben zu blockierten Räumen sind ungültig.',
     'unexpected_blocked_rooms': 'Blockierte Räume passen nicht zum Auftrag.',
-    'insufficient_room_evidence': 'Abschluss nicht für alle Räume nachweisbar; bitte manuell prüfen.',
+    'insufficient_room_evidence': 'Abschluss nicht für alle Räume nachweisbar.',
     'interrupted_or_error': 'Reinigung unterbrochen oder Roboter meldet einen Fehler.',
     'conflicting_completion_event': 'Widersprüchliche Abschlussereignisse.',
     'invalid_evidence': 'Gespeicherte Auftragsnachweise sind ungültig; manuell prüfen.',
@@ -60,6 +62,8 @@ def describe(issue, language):
     code = issue.get('code', '')
     detail = issue.get('detail', '')
     if not str(language).lower().startswith('de'):
+        if code == 'completion_unconfirmed':
+            return 'Cleaning completion unverified. Unconfirmed rooms were requeued.'
         return detail or code.replace('_', ' ').capitalize()
     if code == 'profile_preparation_failed':
         if 'Enable Dreame customized cleaning' in detail:

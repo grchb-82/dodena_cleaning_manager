@@ -342,6 +342,9 @@
       "waiting_room_names": {
         "name": "Wartende Räume"
       },
+      "review_room_names": {
+        "name": "Ungeklärte Räume"
+      },
       "running_room_names": {
         "name": "Laufende Räume"
       },
