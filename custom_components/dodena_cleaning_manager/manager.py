@@ -10,7 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery
+from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
 from .const import DOMAIN
 from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
@@ -68,9 +68,12 @@ class Manager:
                     _LOGGER.warning('Invalid room timestamp %s/%s; treating as unknown', key, field)
                     room[field] = None
         try:
+            immediate.validate_state(next_state, self.rooms)
+            mop_sequence.validate_state(next_state, self.assigned_robots())
             room_config.apply_interval_updates(next_state, self.rooms)
             for room in self.rooms.values():
                 room_timing.validate(room)
+                mop_sequence.toilet(room)
                 model.separate_intervals(room)
                 profiles.profile(room)
         except ValueError as exc:
@@ -90,6 +93,7 @@ class Manager:
                 batch['status'] = 'uncertain'
             batch.pop('recovery_dock', None)
             completion.resume(batch)
+        immediate.reset_observations(next_state)
         self.resources.load(next_state)
         await self.commit(next_state)
 
@@ -122,7 +126,7 @@ class Manager:
 
     async def robot_changed(self, event):
         robot = event.data.get('entity_id')
-        if robot in self.state['active'] or self.resources.enabled(robot):
+        if robot in self.state['active'] or robot in immediate.reserved_robots(self.state) or self.resources.enabled(robot):
             await self.monitor(dt_util.utcnow(), only_robot=robot)
 
     async def task_event(self, event):
@@ -133,7 +137,7 @@ class Manager:
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
                 return
-            if robot not in self.state['active']:
+            if robot not in self.state['active'] or robot in immediate.interruptions(self.state):
                 return
             state = deepcopy(self.state)
             batch = state['active'][robot]
@@ -221,6 +225,7 @@ class Manager:
             try:
                 for room in rooms.values():
                     room_timing.validate(room)
+                    mop_sequence.toilet(room)
                     profiles.profile(room)
                     model.separate_intervals(room)
             except ValueError as exc:
@@ -236,6 +241,9 @@ class Manager:
                 if key not in rooms:
                     if not room_config.can_remove(self.state, key):
                         raise HomeAssistantError('Room has unresolved work')
+                elif ((key in immediate.requests(self.state) or any(item.get('key') == key for item in immediate.interruptions(self.state).values()))
+                      and room_config.mappings(old) != room_config.mappings(rooms[key])):
+                    raise HomeAssistantError('Cancel the immediate request before changing its assignment')
                 elif (model.special(self.state['rooms'][key]['pending']) and
                       (profiles.profile(old) != profiles.profile(rooms[key]) or
                        model.separate_intervals(old) != model.separate_intervals(rooms[key]))):
@@ -244,6 +252,8 @@ class Manager:
                        or profiles.profile(old) != profiles.profile(rooms[key]))
                       and model.in_flight(self.state, key)):
                     raise HomeAssistantError('Room has an active batch')
+            if set(mop_sequence.records(self.state)) - {item['vacuum'] for room in rooms.values() for item in room_config.mappings(room)}:
+                raise HomeAssistantError('Restore the original robot cleaning sequence before removing its assignment')
             if (set(rooms) - set(self.rooms)) & set(self.state['rooms']):
                 raise HomeAssistantError('Archived room ID cannot be reused')
             if room_config.conflicts(rooms):
@@ -253,7 +263,10 @@ class Manager:
     async def cancel(self, key):
         if key not in self.rooms:
             raise HomeAssistantError(f'Unknown room: {key}')
-        await self.mutate(lambda state: model.cancel(state, key, utcnow()))
+        def cancel_request(state):
+            state.get('immediate_requests', {}).pop(key, None)
+            model.cancel(state, key, utcnow())
+        await self.mutate(cancel_request)
 
     async def interval(self, key, hours):
         if (key not in self.rooms or isinstance(hours, bool)
@@ -354,12 +367,17 @@ class Manager:
         return result
 
     async def monitor(self, now, *, only_robot=None):
-        """Only reconcile explicitly correlated results; never send a command."""
+        """Reconcile results, then advance only explicit persisted immediate requests."""
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
                 return
             state = deepcopy(self.state)
+            for robot in list(immediate.interruptions(state)):
+                if only_robot is None or robot == only_robot:
+                    immediate.reconcile(self, state, robot, self.telemetry(robot), utcnow())
             for robot, batch in list(state['active'].items()):
+                if robot in immediate.interruptions(state):
+                    continue
                 if only_robot is not None and robot != only_robot:
                     continue
                 evidence = batch.get('evidence') or {}
@@ -431,6 +449,8 @@ class Manager:
             else:
                 # Refresh read-only capability and station diagnostics as well.
                 async_dispatcher_send(self.hass, self.signal)
+            await mop_sequence.restore(self, only_robot)
+            await immediate.advance(self, utcnow(), only_robot)
 
     async def notify_completion_reviews(self, previous, state):
         """One notification per blocked batch, updated after safe release."""
@@ -529,6 +549,7 @@ class Manager:
             state['last_slot'] = now.isoformat(timespec='minutes')
             model.collect_due(state, self.rooms, utcnow())
             await self.commit(state)
+            await immediate.advance(self, utcnow())
             if not self.state['enabled']:
                 return
             await self.dispatch(slot=slot)
@@ -540,6 +561,7 @@ class Manager:
                 raise HomeAssistantError('Cleaning Manager is unloading or being configured')
             if robot is not None and robot not in self.assigned_robots():
                 raise HomeAssistantError('Unknown assigned robot')
+            await immediate.advance(self, utcnow(), robot)
             await self.dispatch(only_robot=robot)
 
     def enqueue_override(self, state, key, changes, urgent=False):
@@ -563,27 +585,36 @@ class Manager:
             raise HomeAssistantError('Cleaning Manager is unloading or being configured')
 
     async def clean_room_now(self, key, override=None):
-        """Queue one room durably and dispatch only that room if possible."""
+        """Explicit priority action: persist before stopping or starting a robot."""
         async with self.lock:
             self.check_manual()
-            if key not in self.rooms or not model.room_enabled(self.state, key):
-                raise HomeAssistantError('Unknown or paused room')
-            if not room_config.mappings(self.rooms[key]):
-                raise HomeAssistantError('Room has no robot assignment')
-            if model.in_flight(self.state, key):
+            if key not in self.rooms or not room_config.mappings(self.rooms[key]):
+                raise HomeAssistantError('Unknown room or missing robot assignment')
+            robot = immediate.chosen_robot(self, key)
+            batch = self.state['active'].get(robot)
+            if (batch and set(batch['jobs']) == {key} and key not in batch.get('settled', {})
+                    and self.telemetry(robot).get('state') not in ('docked', 'idle')):
                 if override is not None:
                     raise HomeAssistantError('Room already has an active batch')
-                return  # Repeated button presses must not queue a duplicate.
+                return
             state = deepcopy(self.state)
             pending = state['rooms'][key]['pending']
             if override is not None:
                 self.enqueue_override(state, key, override)
-            elif not pending or 'profile_override' not in pending:
+            elif not model.in_flight(state, key) and (not pending or 'profile_override' not in pending):
                 model.request(state, key, utcnow())
-            state['rooms'][key]['last_request'] = utcnow()
+            intents = state.setdefault('immediate_requests', {})
+            if key not in intents:
+                intents[key] = {'at': utcnow(), 'robot': robot}
+                state['rooms'][key]['last_request'] = utcnow()
+            else:
+                marker = immediate.interruptions(state).get(robot, {})
+                for kind in ('stop_cleaning', 'return_to_base'):
+                    if marker.get(kind, {}).get('attempts', 0) >= immediate.MAX_ATTEMPTS:
+                        marker.pop(kind, None)
             if state != self.state:
                 await self.commit(state)
-            await self.dispatch(only_rooms={key})
+            await immediate.advance(self, utcnow(), robot)
 
     async def clean_all_now(self):
         """Queue all enabled assigned rooms, excluding rooms already active."""
@@ -599,6 +630,7 @@ class Manager:
                 state['rooms'][key]['last_request'] = utcnow()
             if state != self.state:
                 await self.commit(state)
+            await immediate.advance(self, utcnow())
             await self.dispatch()
 
     def room_start_allowed(self, key, *, manual=False):
@@ -713,18 +745,35 @@ class Manager:
             del batch['jobs'][key]
         return batch
 
-    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None):
+    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False):
         """Shared dispatch path; caller must hold the coordinator lock."""
+        await mop_sequence.restore(self, only_robot)
         # Freeze one deterministic assignment per room for this window.
         for robot, segment in sorted(room_config.conflicts(self.rooms)):
             _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
+        planning_state = self.state
+        if force:
+            if only_robot is None or only_rooms is None or len(only_rooms) != 1:
+                raise ValueError('Immediate dispatch requires exactly one robot and room')
+            planning_state = deepcopy(self.state)
+            for key in only_rooms:
+                planning_state['rooms'][key]['enabled'] = True
+        ready = getattr(self.adapter, 'immediate_ready', self.adapter.ready) if force else self.adapter.ready
         effective = room_config.effective_rooms(
-            self.rooms, self.state, self.adapter.ready,
-            lambda mapping: self.start_allowed(mapping['vacuum']) and self.mapping_valid(mapping))
+            self.rooms, planning_state, ready,
+            lambda mapping: (force and mapping['vacuum'] == only_robot or not force
+                             and mapping['vacuum'] not in immediate.reserved_robots(self.state)
+                             and self.start_allowed(mapping['vacuum']))
+                            and mapping['vacuum'] not in mop_sequence.records(self.state)
+                            and self.mapping_valid(mapping))
+        if not force:
+            for key in immediate.requests(self.state):
+                if key in effective:
+                    effective[key].update(vacuum='', segment=0)
         # Filter before planning, including speculative lookahead candidates.
         # Only the explicit single-room action may opt out of its room window.
         manual_room = slot is None and only_rooms is not None and len(only_rooms) == 1
-        allowed = {key for key in effective if self.room_start_allowed(
+        allowed = {key for key in effective if (force and key in only_rooms) or self.room_start_allowed(
             key, manual=manual_room and key in only_rooms)}
         for key in set(effective) - allowed:
             effective[key].update(vacuum='', segment=0)
@@ -738,7 +787,7 @@ class Manager:
             self.record_start_error(blocked, robot, code, detail, keys)
         if blocked != self.state:
             await self.commit(blocked)
-        for robot, keys in model.groups(self.state, effective).items():
+        for robot, keys in model.groups(planning_state, effective).items():
             if only_robot is not None and robot != only_robot:
                 continue
             if only_rooms is not None:
@@ -755,8 +804,8 @@ class Manager:
                                         'Scheduled dispatch minute elapsed before reservation', keys)
                 await self.commit(state)
                 continue
-            window_open = self.start_allowed(robot)
-            if not window_open or not self.adapter.ready(robot):
+            window_open = force or self.start_allowed(robot)
+            if not window_open or not ready(robot):
                 state = deepcopy(self.state)
                 code = 'robot_not_ready' if window_open else 'outside_window'
                 detail = self.readiness_detail(robot) if window_open else 'Cleaning start window is closed'
@@ -772,8 +821,9 @@ class Manager:
                 continue
             requested_at = utcnow()
             try:
-                plan = optimizer.plan_batch(self.state, effective, robot, keys,
-                                            requested_at, self.policies, manual=slot is None)
+                plan = (optimizer.BatchPlan(tuple(keys), reason='immediate') if force else
+                        optimizer.plan_batch(self.state, effective, robot, keys,
+                                             requested_at, self.policies, manual=slot is None))
             except ValueError:
                 state = deepcopy(self.state)
                 self.record_start_error(state, robot, 'invalid_policy', 'Invalid batch policy', keys)
@@ -831,12 +881,12 @@ class Manager:
                     guard_failure = 'home_assistant_stopping'
                 elif slot is not None and not self.window_is_open(slot):
                     guard_failure = 'dispatch_minute_expired'
-                elif not self.start_allowed(robot):
+                elif not force and not self.start_allowed(robot):
                     guard_failure = 'outside_window'
-                elif any(not self.room_start_allowed(key, manual=manual_room and key in only_rooms)
+                elif not force and any(not self.room_start_allowed(key, manual=manual_room and key in only_rooms)
                          for key in batch['jobs']):
                     guard_failure = 'room_timing_closed'
-                elif not self.adapter.ready(robot):
+                elif not ready(robot):
                     guard_failure = 'robot_not_ready'
                 elif any(not self.mapping_valid(effective[key]) for key in batch['jobs']):
                     guard_failure = 'map_mismatch'
@@ -902,6 +952,18 @@ class Manager:
                     failure_code = 'profile_not_confirmed'
                     if failure_detail == 'Dispatch safety guard failed':
                         failure_detail = 'Final profile verification failed'
+            if prepared and guard():
+                try:
+                    segments = await mop_sequence.prepare(self, robot, selected_rooms, segments, guard)
+                    batch = self.state['active'][robot]
+                    if batch.get('mop_order') and any(profiles.explicit(room) for room in selected_rooms):
+                        if not self.room_profiles.confirmed(robot, selected_rooms):
+                            raise ProfileError('Room profile changed during sequence preparation')
+                except Exception as exc:
+                    prepared = False
+                    failure_code = 'mop_sequence_not_confirmed'
+                    failure_detail = str(exc)[:240] if isinstance(exc, ProfileError) else type(exc).__name__
+                    batch = self.state['active'][robot]
             if not prepared or not guard():
                 state = deepcopy(self.state)
                 model.resolve(state, robot, batch['id'], [], utcnow())
@@ -912,6 +974,7 @@ class Manager:
                 self.record_start_error(state, robot, guard_failure or failure_code,
                                         detail, batch['jobs'], batch)
                 await self.commit(state)
+                await mop_sequence.restore(self, robot)
                 continue
             command_at = utcnow()
             resource_batch = {}
@@ -938,6 +1001,9 @@ class Manager:
                         state['active'][robot][key] = resource_batch[key]
                 if status == 'uncertain':
                     self.resources.invalidate(state, robot)
+            if force and status == 'sent':
+                for key in batch['jobs']:
+                    state.get('immediate_requests', {}).pop(key, None)
             if status == 'uncertain':
                 self.record_start_error(state, robot, 'dispatch_uncertain', send_error, batch['jobs'], batch)
             else:

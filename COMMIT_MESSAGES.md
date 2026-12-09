@@ -1,13 +1,12 @@
-# Commit Title
+# Commit title
 
-v0.1.16 – Safe Batch Recovery and Completion Diagnostics
+v0.1.17 – Priority Room Cleaning and Mop-Aware Ordering
 
-# Commit Description
+# Commit description
 
-- Tolerate shrinking active segment lists after a verified matching start without inferring completion from missing segments.
-- Reject foreign segments, contradictory completion events and premature terminal results while robot or station activity is reported.
-- Accept native integer and numeric string blocked-room identifiers with duplicate detection.
-- Recover unresolved reservations after sustained verified docked telemetry, requeue unconfirmed rooms with retry delays and preserve settled outcomes.
-- Exclude unresolved resource observations from consumption calibration.
-- Separate running and review-required room states and notify users about blocked queues and recovery.
-- Add compact native Home Assistant diagnostics and retain observed segment mismatches.
+- Make explicit single-room cleaning bypass scheduling and retry restrictions.
+- Persist priority requests and safely interrupt active cleaning before dispatching the requested room.
+- Preserve positively confirmed room results and requeue interrupted work without increasing failure counts.
+- Group cleaning segments by assigned mop type and place designated toilets last within each group.
+- Verify and restore temporary Dreame map cleaning sequences using persistent restoration records.
+- Expose pending priority requests and interruption and mop-order diagnostics.

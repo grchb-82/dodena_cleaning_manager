@@ -47,5 +47,18 @@ async def async_get_config_entry_diagnostics(hass, entry):
         for item in sorted(history_entries(snapshot), key=lambda r: r['timestamp'], reverse=True)[:5]:
             row['history'].append({key: scalar(item.get(key)) for key in
                                    ('timestamp', 'completed', 'status', 'cleaned_area', 'cleaning_time')})
+        intents = manager.state.get('immediate_requests', {})
+        row['immediate_requests'] = [{'at': scalar(intent.get('at'))} for intent in intents.values()
+                                     if intent.get('robot') == robot]
+        interruption = manager.state.get('interruptions', {}).get(robot, {})
+        row['interruption'] = {key: scalar(interruption.get(key)) for key in ('at', 'map_id', 'count')}
+        row['interruption']['active'] = bool(interruption)
+        row['interruption']['completed_count'] = len(interruption.get('completed', []))
+        for kind in ('stop_cleaning', 'return_to_base', 'dock'):
+            row['interruption'][kind] = {key: scalar(value) for key, value in interruption.get(kind, {}).items()
+                                         if key in ('at', 'attempts', 'first', 'last', 'count')}
+        order = batch.get('mop_order', {})
+        row['mop_order'] = {key: order[key] for key in ('segments', 'toilets', 'types', 'planned_switches_avoided') if key in order}
+        row['sequence_restoration_pending'] = robot in manager.state.get('sequence_restore', {})
         result['robots'].append(row)
     return result

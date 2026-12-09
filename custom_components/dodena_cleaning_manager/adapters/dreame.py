@@ -24,6 +24,41 @@ class DreameAdapter:
     def ready(self, robot):
         return self.readiness_issue(robot) is None
 
+    def immediate_ready(self, robot):
+        if not self.ready(robot):
+            return False
+        snapshot = self.telemetry(robot)
+        return (snapshot.get('error') == 'no_error'
+                and snapshot.get('task_status') == 'completed'
+                and all(snapshot.get(flag) in (None, False) for flag in BUSY_FLAGS)
+                and snapshot.get('wash_status') in (None, 'idle', 'drying')
+                and snapshot.get('empty_status') in (None, 'idle'))
+
+    async def _vacuum_action(self, robot, service):
+        entry = er.async_get(self.hass).async_get(robot)
+        if not entry or entry.platform != 'dreame_vacuum' or not robot.startswith('vacuum.'):
+            raise ValueError('Dreame vacuum registry identity unavailable')
+        if not self.hass.services.has_service('vacuum', service):
+            raise ValueError('Required vacuum action unavailable')
+        await self.hass.services.async_call('vacuum', service, {'entity_id': robot}, blocking=True)
+
+    async def stop_cleaning(self, robot):
+        await self._vacuum_action(robot, 'stop')
+
+    async def return_to_base(self, robot):
+        await self._vacuum_action(robot, 'return_to_base')
+
+    async def set_cleaning_sequence(self, robot, sequence):
+        if not self.ready(robot):
+            raise ValueError('Robot not ready for map configuration')
+        if (not isinstance(sequence, list) or any(type(segment) is not int or not 1 <= segment <= 255 for segment in sequence)
+                or len(sequence) != len(set(sequence))):
+            raise ValueError('Invalid numeric cleaning sequence')
+        if not self.hass.services.has_service('dreame_vacuum', 'vacuum_set_cleaning_sequence'):
+            raise ValueError('Dreame cleaning sequence action unavailable')
+        await self.hass.services.async_call('dreame_vacuum', 'vacuum_set_cleaning_sequence',
+            {'entity_id': robot, 'cleaning_sequence': sequence}, blocking=True)
+
     async def send(self, robot, segments):
         # Never pass coordinates, an empty list or a duplicate room to the
         # segment service. No zone or whole-map fallback is permitted.

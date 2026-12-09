@@ -563,6 +563,8 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                     if not self.discovery_draft:
                         try:
                             profiles.update(rooms[key], user_input)
+                            if 'toilet' in user_input:
+                                rooms[key]['toilet'] = user_input['toilet']
                         except ValueError:
                             errors['base'] = 'invalid_profile'
                         else:
@@ -595,6 +597,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         else:
             schema[vol.Optional('name')] = str
             schema[vol.Optional('interval_hours')] = number_selector(0, 720)
+            schema[vol.Optional('toilet', default=False)] = bool
             schema.update(profile_schema())
             schema.update(interval_schema())
             if user_input is not None:
@@ -680,6 +683,8 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 room_config.stage_interval(new, interval, live_interval)
                 profiles.update(new, user_input)
                 update_separate(new, user_input)
+                if 'toilet' in user_input:
+                    new['toilet'] = user_input['toilet']
                 area_id = user_input.get('area_id') or ''
                 if area_id and not areas.async_get_area(area_id):
                     errors['area_id'] = 'invalid_area'
@@ -714,6 +719,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Required('interval_hours', default=self.current_interval(key)): number_selector(0, 720),
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
             vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720),
+            vol.Optional('toilet', default=old.get('toilet', False)): bool,
             **profile_schema(old, self.moisture_control(old), self.known_profile_options(old)), **interval_schema(old)})
         suggested = {'area': 0, 'max_wait_hours': 0, **old, **profiles.profile(old), 'interval_hours': self.current_interval(key)}
         suggested.update({f'{task}_interval_hours': value for task, value in separate_intervals(old).items()})

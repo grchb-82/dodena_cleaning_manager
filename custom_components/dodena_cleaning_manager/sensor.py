@@ -145,6 +145,15 @@ class QueueSensor(ManagerEntity, SensorEntity):
             for field in ('tasks', 'regular', 'profile_override'):
                 if field in job:
                     pending[key][field] = deepcopy(job[field])
+        intents = self.manager.state.get('immediate_requests', {})
+        for key in set(pending) & set(intents):
+            pending[key]['priority'] = 'immediate'
+            pending[key]['immediate_requested'] = True
+            pending[key]['status'] = 'immediate_pending'
+            pending[key]['status_message'] = 'Sofortreinigung vorgemerkt – wartet auf sichere Freigabe'
+            pending[key]['earliest_scheduled_check'] = None
+            pending[key]['automatic_batch_eligible'] = False
+            pending[key]['manual_batch_eligible'] = False
         active = overview.active_rooms()
         review = {key: item for key, item in active.items() if item['status'] == 'review_required'}
         running = {key: item for key, item in active.items() if key not in review}
@@ -152,6 +161,8 @@ class QueueSensor(ManagerEntity, SensorEntity):
                 'running_rooms': running, 'running_count': len(running),
                 'review_rooms': review, 'review_count': len(review),
                 'reserved_rooms': active, 'reserved_count': len(active),
+                'immediate_rooms': {key: self.manager.rooms[key]['name'] for key in intents if key in self.manager.rooms},
+                'immediate_count': len(intents),
                 'automatic_dispatch_enabled': self.manager.state['enabled'],
                 'eligible_count': sum(item['automatic_batch_eligible'] for item in pending.values())}
 

@@ -1,6 +1,8 @@
 """Readable diagnostics alongside stable machine-readable error codes."""
 
 GERMAN = {
+    'mop_sequence_not_confirmed': 'Mopp-Reinigungsreihenfolge konnte nicht sicher bestätigt werden.',
+    'immediate_interruption_failed': 'Abbruch oder Rückkehr zur Station nicht bestätigt. Sofortauftrag bleibt vorgemerkt.',
     'profile_preparation_failed': 'Raumprofil konnte nicht vorbereitet werden.',
     'profile_rooms_excluded': 'Nicht ausführbare Räume bleiben in der Warteliste.',
     'profile_not_confirmed': 'Raumparameter wurden nicht bestätigt.',

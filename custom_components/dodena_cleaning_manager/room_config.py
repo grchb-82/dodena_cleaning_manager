@@ -29,7 +29,9 @@ def conflicts(rooms):
 
 def can_remove(state, key):
     return (key in state['rooms'] and not model.in_flight(state, key)
-            and state['rooms'][key]['pending'] is None)
+            and state['rooms'][key]['pending'] is None
+            and key not in state.get('immediate_requests', {})
+            and not any(item.get('key') == key for item in state.get('interruptions', {}).values()))
 
 
 def effective_rooms(rooms, state, ready, valid):

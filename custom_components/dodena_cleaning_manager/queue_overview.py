@@ -11,6 +11,8 @@ from .diagnostic_messages import describe
 
 
 LABELS = {
+    'interrupting': 'Laufender Auftrag wird unterbrochen',
+    'immediate_pending': 'Sofortreinigung vorgemerkt',
     'paused': 'Raum pausiert', 'reserved': 'Vorheriger Auftrag noch nicht geklärt',
     'room_window_closed': 'Raumzeitfenster geschlossen', 'retry_delay': 'Wiederholungswartezeit',
     'no_assignment': 'Kein Roboter zugeordnet', 'duplicate_mapping': 'Mehrdeutige Raumzuordnung',
@@ -184,7 +186,8 @@ class QueueOverview:
         for robot, batch in self.state['active'].items():
             evidence = batch.get('evidence') or {}
             review = batch.get('completion_review') or evidence.get('review')
-            status = 'review_required' if review_required(batch) else batch['status']
+            status = ('interrupting' if robot in self.state.get('interruptions', {}) else
+                      'review_required' if review_required(batch) else batch['status'])
             for key, job in batch['jobs'].items():
                 if key in batch.get('settled', {}):
                     continue

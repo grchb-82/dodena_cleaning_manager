@@ -50,14 +50,16 @@
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
           "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
           "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
-          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)",
+          "toilet": "Raum als Toilette kennzeichnen"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
           "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
           "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
           "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden.",
-          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt."
+          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt.",
+          "toilet": "Toiletten werden innerhalb der jeweiligen Moppgruppe zuletzt gereinigt."
         }
       },
       "room": {
@@ -78,13 +80,15 @@
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
           "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
           "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
-          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)",
+          "toilet": "Raum als Toilette kennzeichnen"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
           "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
           "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
-          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden."
+          "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden.",
+          "toilet": "Toiletten werden innerhalb der jeweiligen Moppgruppe zuletzt gereinigt."
         }
       },
       "batch_robot": {
@@ -162,14 +166,16 @@
           "water_volume": "Wassermenge (alternativ zur Wischfeuchtigkeit)",
           "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
           "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
-          "mop_interval_hours": "Wischintervall (h, 0 = aus)"
+          "mop_interval_hours": "Wischintervall (h, 0 = aus)",
+          "toilet": "Raum als Toilette kennzeichnen"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
           "vacuum_interval_hours": "Sobald ein separates Intervall größer als 0 ist, hat es Vorrang vor dem allgemeinen Intervall. Explizite Reinigungsart erforderlich.",
           "mop_interval_hours": "Saugen und Wischen werden unabhängig fällig; wenn beide fällig sind, wird kombiniert gereinigt.",
           "wetness_level": "Feine Feuchtigkeitssteuerung, keine Wassermenge für die Stationswäsche. Bei unbekannten Fähigkeiten können beide Alternativen angezeigt werden.",
-          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt."
+          "cleaning_route": "Abhängig von Roboter und Reinigungsart. Bei einer Modusänderung können weitere Optionen nach dem nächsten Lauf verfügbar werden. Nicht anwendbare Routen werden gemäß Roboterregel behandelt.",
+          "toilet": "Toiletten werden innerhalb der jeweiligen Moppgruppe zuletzt gereinigt."
         }
       },
       "import_area": {
@@ -198,13 +204,13 @@
         "data": {
           "room_window_enabled": "Zeitfenster berücksichtigen",
           "room_windows": "Zeitplan (HH:MM)",
-          "room_manual_override": "Einzelraum-Sofortstart darf Raumzeitfenster übergehen",
+          "room_manual_override": "Frühere Zeitfenster-Ausnahme (Altoption)",
           "retry_minutes": "Wartezeit nach Fehlversuch (Min., 0 = aus)",
           "failure_threshold": "Benachrichtigung nach Fehlversuchen (0 = aus)"
         },
         "data_description": {
           "room_window_enabled": "Aus = keine eigene zeitliche Einschränkung.",
-          "room_manual_override": "Nur die explizite Einzelraum-Sofortaktion; Roboterfenster und Wartezeit bleiben verbindlich.",
+          "room_manual_override": "Die Einzelraum-Sofortaktion übergeht seit 0.1.17 alle Zeitfenster und Wiederholungswartezeiten. Diese Altoption hat keine Wirkung auf sie.",
           "retry_minutes": "Frühester Wiederholungsversuch; regulärer Versand erfolgt zur nächsten zulässigen Sammelprüfung.",
           "failure_threshold": "Optionale Home-Assistant-Benachrichtigung beim Erreichen der Schwelle."
         }
@@ -688,6 +694,9 @@
       },
       "due": {
         "name": "Reinigung fällig"
+      },
+      "immediate": {
+        "name": "Sofortreinigung vorgemerkt"
       }
     },
     "number": {
@@ -927,7 +936,7 @@
     },
     "clean_room_now": {
       "name": "Raum jetzt reinigen",
-      "description": "Stellt den Raum in die Warteliste und startet ausschließlich diesen Raum, sofern zulässig.",
+      "description": "Reinigt nur den ausgewählten Raum mit Vorrang, auch bei geschlossenen Zeitfenstern. Unterbricht einen laufenden Auftrag nach Sicherheitsprüfung.",
       "fields": {
         "area": {
           "name": "HA-Bereich",

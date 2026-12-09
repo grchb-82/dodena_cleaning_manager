@@ -50,14 +50,16 @@
           "water_volume": "Water volume (alternative to numeric wetness)",
           "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
           "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
-          "mop_interval_hours": "Mop interval (h, 0 = off)"
+          "mop_interval_hours": "Mop interval (h, 0 = off)",
+          "toilet": "Mark room as toilet"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
           "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
           "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
           "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown.",
-          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy."
+          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy.",
+          "toilet": "Clean toilets last within their assigned mop group."
         }
       },
       "room": {
@@ -78,13 +80,15 @@
           "water_volume": "Water volume (alternative to numeric wetness)",
           "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
           "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
-          "mop_interval_hours": "Mop interval (h, 0 = off)"
+          "mop_interval_hours": "Mop interval (h, 0 = off)",
+          "toilet": "Mark room as toilet"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
           "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
           "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
-          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown."
+          "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown.",
+          "toilet": "Clean toilets last within their assigned mop group."
         }
       },
       "batch_robot": {
@@ -162,14 +166,16 @@
           "water_volume": "Water volume (alternative to numeric wetness)",
           "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
           "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
-          "mop_interval_hours": "Mop interval (h, 0 = off)"
+          "mop_interval_hours": "Mop interval (h, 0 = off)",
+          "toilet": "Mark room as toilet"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
           "vacuum_interval_hours": "If either separate interval is positive, separate scheduling takes precedence over the general interval. An explicit cleaning mode is required.",
           "mop_interval_hours": "Vacuuming and mopping become due independently; when both are due, a combined mode is used.",
           "wetness_level": "Fine moisture control, not station wash water. Both alternatives may appear when capabilities are unknown.",
-          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy."
+          "cleaning_route": "Depends on robot and cleaning mode. Additional options may become available after a mode change. Inapplicable routes follow the robot policy.",
+          "toilet": "Clean toilets last within their assigned mop group."
         }
       },
       "import_area": {
@@ -198,13 +204,13 @@
         "data": {
           "room_window_enabled": "Respect room windows",
           "room_windows": "Schedule (HH:MM)",
-          "room_manual_override": "Allow immediate single-room start outside room window",
+          "room_manual_override": "Former room window override (legacy option)",
           "retry_minutes": "Retry delay after failure (min, 0 = off)",
           "failure_threshold": "Notify after consecutive failures (0 = off)"
         },
         "data_description": {
           "room_window_enabled": "Off = no room-specific time restriction.",
-          "room_manual_override": "Only explicit immediate single-room starts; robot window and retry delay still apply.",
+          "room_manual_override": "Since 0.1.17, explicit single-room priority cleaning bypasses all windows and retry delays. This legacy option no longer affects it.",
           "retry_minutes": "Earliest retry; scheduled dispatch occurs at the next eligible batch check.",
           "failure_threshold": "Optional Home Assistant persistent notification when the threshold is reached."
         }
@@ -688,6 +694,9 @@
       },
       "due": {
         "name": "Cleaning due"
+      },
+      "immediate": {
+        "name": "Immediate cleaning pending"
       }
     },
     "number": {
@@ -927,7 +936,7 @@
     },
     "clean_room_now": {
       "name": "Clean room now",
-      "description": "Queue and attempt to start only the selected room, subject to all safety checks.",
+      "description": "Prioritize only the selected room, bypass schedules and safely interrupt an ongoing cleaning task.",
       "fields": {
         "area": {
           "name": "HA area",
