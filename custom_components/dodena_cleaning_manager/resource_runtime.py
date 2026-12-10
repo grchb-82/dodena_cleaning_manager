@@ -2,9 +2,10 @@
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
+from uuid import uuid4
 import logging
 from zoneinfo import ZoneInfo
-from . import resource_config as rc, resources, profiles
+from . import resource_config as rc, resources, profiles, room_learning
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ class ResourceRuntime:
                 rec.pop('refill_pending', None)
                 for item in rec['vendor'].values():
                     item['available'] = False
+                rec['warnings'] = resources.warnings(rec, self.configs[robot], datetime.now(timezone.utc))
             except (TypeError, ValueError, KeyError, AttributeError, OverflowError, ZeroDivisionError):
                 _LOGGER.warning('Invalid optional resource data for %s; resetting accounting', robot)
                 state.setdefault('resources', {})[robot] = resources.new_record(self.configs[robot])
@@ -64,9 +66,12 @@ class ResourceRuntime:
             self.unsubscribe = bus.async_listen('tag_scanned', self.tag_scanned)
         # Observe station/tank changes in addition to the 30-second fallback.
         self.source_robots = {}
-        for robot in self.robots():
+        for robot in self.manager.assigned_robots():
             try:
-                sources = self.manager.telemetry(robot).get('resource_sources', {})
+                snapshot = self.manager.telemetry(robot)
+                sources = dict(snapshot.get('learning_sources', {}))
+                if self.enabled(robot):
+                    sources.update(snapshot.get('resource_sources', {}))
                 for entity in sources.values():
                     self.source_robots.setdefault(entity, set()).add(robot)
             except Exception:
@@ -82,7 +87,13 @@ class ResourceRuntime:
             # Revalidate registry binding at observation time. No cached source
             # can authorize a write to a different device.
             try:
-                if entity in self.manager.telemetry(robot).get('resource_sources', {}).values():
+                if robot not in self.manager.state['active'] and not self.enabled(robot):
+                    continue
+                snapshot = self.manager.telemetry(robot)
+                sources = dict(snapshot.get('learning_sources', {}))
+                if self.enabled(robot):
+                    sources.update(snapshot.get('resource_sources', {}))
+                if entity in sources.values():
                     await self.manager.monitor(datetime.now(timezone.utc), only_robot=robot)
             except Exception:
                 _LOGGER.exception('Resource state update failed for %s',robot)
@@ -107,6 +118,11 @@ class ResourceRuntime:
             return
         try:
             selected = {key:profiles.for_job(effective[key], job) for key, job in batch['jobs'].items()}
+            for key, room in selected.items():
+                learned = room_learning.summary(self.manager.state['rooms'][key], room, robot=robot,
+                                                map_id=room.get('map_id'), segment=room.get('segment'))
+                if learned['area'] is not None:
+                    room['area'] = learned['area']
             resources.begin_batch(batch, snapshot, selected)
         except Exception:
             _LOGGER.exception('Unable to initialize resource observation for %s', robot)
@@ -128,6 +144,8 @@ class ResourceRuntime:
             record = deepcopy(resources.get_record(state, robot, cfg))
             zone = ZoneInfo(getattr(getattr(self.manager.hass,'config',None),'time_zone','UTC'))
             resources.finish_batch(record, cfg, batch, snapshot, successful, now, zone)
+            if type(snapshot.get('count')) is int:
+                record['observed_count'] = snapshot['count']
             state['resources'][robot] = record
         except Exception:
             _LOGGER.exception('Unable to account for completed resource observation for %s', robot)
@@ -148,8 +166,17 @@ class ResourceRuntime:
             cfg = self.configs[robot]
             try:
                 rec = deepcopy(resources.get_record(state, robot, cfg))
-                resources.observe_vendor(rec, cfg, self.manager.telemetry(robot), now,
-                                         active=robot in state['active'])
+                snapshot = self.manager.telemetry(robot)
+                active = robot in state['active']
+                if not active:
+                    count = snapshot.get('count')
+                    if (type(count) is int and type(rec.get('observed_count')) is int and count != rec['observed_count']
+                            or snapshot.get('state') in ('cleaning', 'returning', 'paused')
+                            or snapshot.get('wash_status') in ('washing', 'paused')):
+                        resources.invalidate(rec)
+                    if type(count) is int:
+                        rec['observed_count'] = count
+                resources.observe_vendor(rec, cfg, snapshot, now, active=active)
                 rec['warnings'] = resources.warnings(rec, cfg, now)
                 state['resources'][robot] = rec
             except Exception:
@@ -203,7 +230,27 @@ class ResourceRuntime:
             if active:
                 state['active'][robot]['resource_interrupted'] = True
             record['warnings'] = resources.warnings(record,cfg,now)
-            await m.commit(state)  # persist before optional manufacturer reset
+            inventory_events = []
+            if cfg['inventory_event'] and source == 'nfc':
+                for key in changed:
+                    if key not in (*rc.TRACKED_REPLACEMENTS, *rc.CHANNELS, 'detergent'):
+                        continue
+                    event_key = uuid4().hex
+                    record['maintenance'][key]['inventory_event_key'] = event_key
+                    event = {'robot':robot, 'consumable':key, 'event_key':event_key,
+                             'confirmed_at':now.isoformat(), 'source':'nfc'}
+                    if key in rc.TRACKED_REPLACEMENTS:
+                        event.update(action='replacement', quantity=1)
+                    else:
+                        event.update(action='refill')
+                    inventory_events.append(event)
+            await m.commit(state)  # persist before optional manufacturer reset or event
+            for event in inventory_events:
+                try:
+                    m.hass.bus.async_fire('dodena_cleaning_manager_maintenance_confirmed', event)
+                except Exception:
+                    _LOGGER.exception('Inventory event could not be emitted for %s/%s', robot, event['consumable'])
+                    await self.message(robot, 'Inventory event not delivered: '+event['consumable'], 'inventory_failed')
             if cfg['reset_vendor'] and not active and source in ('button','nfc'):
                 for key in changed:
                     if key not in rc.RESET_FIELDS or not record['vendor'].get(key,{}).get('available'):

@@ -6,7 +6,7 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.components.button import ButtonEntity
 from .entity import ManagerEntity
 from .const import DOMAIN
-from . import resource_config as rc, resources, model
+from . import resource_config as rc, resources, model, detergents
 
 
 class ResourceEntity(ManagerEntity):
@@ -94,7 +94,8 @@ class ResourceSensor(ResourceEntity, SensorEntity):
             return {'source':'dreame',**deepcopy(r['vendor'].get(self.item,{}))}
         if self.metric=='warnings':
             return {'warnings':list(r['warnings']),'manufacturer_status':deepcopy(r['statuses']),
-                    'maintenance':deepcopy(r['maintenance']),'history':deepcopy(r.get('maintenance_history',[]))}
+                    'maintenance':deepcopy(r['maintenance']),'history':deepcopy(r.get('maintenance_history',[])),
+                    'detergent_channels':detergents.estimates(r,self.cfg)}
         return {'source':'DODENA managed jobs only','last_job':deepcopy(r['last_job']),
                 'unclassified_jobs':r['totals']['unclassified_jobs'],
                 'incomplete_observations':r['totals']['incomplete_observations'],

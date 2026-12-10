@@ -1,7 +1,7 @@
 {
   "domain": "dodena_cleaning_manager",
   "name": "DODENA Cleaning Manager",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "codeowners": ["@grchb-82"],
   "config_flow": true,
   "dependencies": ["http"],

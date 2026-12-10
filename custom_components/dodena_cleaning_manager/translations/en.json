@@ -51,7 +51,8 @@
           "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
           "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
           "mop_interval_hours": "Mop interval (h, 0 = off)",
-          "toilet": "Mark room as toilet"
+          "toilet": "Mark room as toilet",
+          "detergent_channel": "Fixed room dosing compartment (inherit = robot setting, unknown = unassigned)"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
@@ -81,7 +82,8 @@
           "custom_mopping_route": "Custom mopping route (alternative to cleaning route)",
           "vacuum_interval_hours": "Vacuum interval (h, 0 = off)",
           "mop_interval_hours": "Mop interval (h, 0 = off)",
-          "toilet": "Mark room as toilet"
+          "toilet": "Mark room as toilet",
+          "detergent_channel": "Fixed room dosing compartment (inherit = robot setting, unknown = unassigned)"
         },
         "data_description": {
           "cleaning_mode": "Enable customized cleaning in Dreame. Room settings persist on the robot; only supported options can be used.",
@@ -230,7 +232,7 @@
       },
       "resource_settings": {
         "title": "Resource tracking",
-        "description": "Capacity is usable volume up to the manufacturer warning, 0 = unknown. Estimates do not block dispatch. Start by confirming a full refill.",
+        "description": "Capacity is usable volume up to the manufacturer warning, 0 = unknown. Estimates do not block dispatch. Start by confirming a full refill. Select a dosing compartment only if the assignment is fixed in Dreame. Leave unknown for variable or uncertain dosing.",
         "data": {
           "enabled": "Enable resource tracking",
           "auto_refill": "Assume full refill after low-water warning clears",
@@ -240,7 +242,23 @@
           "dirty_capacity": "Usable dirty water capacity (L)",
           "detergent_capacity": "Usable detergent capacity (L)",
           "warning_percent": "Warning threshold (%; 0 = off)",
-          "wash_weight": "Wash workload equivalent (m², not a measured volume)"
+          "wash_weight": "Wash workload equivalent (m², not a measured volume)",
+          "main_brush_warning_percent": "Main brush replacement threshold (%; 0 = off)",
+          "side_brush_warning_percent": "Side brush replacement threshold (%; 0 = off)",
+          "filter_warning_percent": "Filter replacement threshold (%; 0 = off)",
+          "dust_bag_warning_percent": "Dust bag replacement threshold (%; 0 = off)",
+          "detergent_a_capacity": "Detergent A usable capacity (L)",
+          "detergent_a_name": "Detergent A label",
+          "detergent_a_warning_percent": "Detergent A warning threshold (%; 0 = off)",
+          "detergent_b_capacity": "Detergent B usable capacity (L)",
+          "detergent_b_name": "Detergent B label",
+          "detergent_b_warning_percent": "Detergent B warning threshold (%; 0 = off)",
+          "detergent_c_capacity": "Detergent C usable capacity (L)",
+          "detergent_c_name": "Detergent C label",
+          "detergent_c_warning_percent": "Detergent C warning threshold (%; 0 = off)",
+          "detergent_floor_channel": "Fixed floor dosing compartment (unknown = no attribution)",
+          "detergent_wash_channel": "Fixed mop-wash compartment (room = unambiguous room assignment, unknown = unassigned)",
+          "inventory_event": "Emit Home Inventory event after confirmed NFC replacement"
         }
       },
       "resource_nfc": {
@@ -254,8 +272,8 @@
           "tag_dust_bag": "Dust bag replaced",
           "tag_detergent": "Detergent refilled",
           "tag_filter": "Filter replaced",
-          "tag_main_brush": "Confirm main brush maintenance",
-          "tag_side_brush": "Confirm side brush maintenance",
+          "tag_main_brush": "Main brush replaced",
+          "tag_side_brush": "Side brush replaced",
           "tag_mop_pad": "Confirm mop pads maintenance",
           "tag_tank_filter": "Confirm tank filter maintenance",
           "tag_silver_ion": "Confirm silver ion module maintenance",
@@ -265,7 +283,13 @@
           "tag_water_outlet_filter": "Confirm water outlet filter maintenance",
           "tag_water_change": "Complete water change",
           "tag_dirty_water_full": "Full dirty tank emptied (calibration)",
-          "tag_dust_bag_full": "Full dust bag replaced (calibration)"
+          "tag_dust_bag_full": "Full dust bag replaced (calibration)",
+          "tag_detergent_a": "Detergent A refilled completely",
+          "tag_detergent_a_empty": "Detergent A refilled completely from empty (calibration)",
+          "tag_detergent_b": "Detergent B refilled completely",
+          "tag_detergent_b_empty": "Detergent B refilled completely from empty (calibration)",
+          "tag_detergent_c": "Detergent C refilled completely",
+          "tag_detergent_c_empty": "Detergent C refilled completely from empty (calibration)"
         }
       }
     },

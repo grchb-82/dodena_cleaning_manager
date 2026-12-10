@@ -287,7 +287,7 @@ class ProfileWarningSensor(DiagnosticSensor):
 class PlanningSensor(ManagerEntity, SensorEntity):
     """Live timeline snapshot; avoid recording large, changing forecasts."""
     _attr_icon = 'mdi:chart-gantt'
-    _unrecorded_attributes = frozenset({'rooms'})
+    _unrecorded_attributes = frozenset({'rooms', 'resources', 'observed_phases'})
 
     def __init__(self, m):
         super().__init__(m, None, 'cleaning_plan', '')

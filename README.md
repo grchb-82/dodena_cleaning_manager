@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.18 – Kompakte Lovelace-Reinigungsplanung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.19 – Adaptives Ressourcenlernen und Wartung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
-## Lovelace-Reinigungsplanung (v0.1.18)
+## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.18 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.18`, Typ: **JavaScript-Modul**.
+1. Version 0.1.19 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.19`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -27,6 +27,44 @@ sort: urgency
 - `waiting_for_terminal_idle` wird als normale **Abschlussaktivität** angezeigt. Die Abschlussbuchung wartet weiterhin auf die bestehende sichere Freigabe. Die Mopptrocknung ist kein eigener Abschlussfehler. Der Sensor **Letzter historischer Reinigungsfehler** enthält mit `historical` und `current_failure` eine explizite Kennzeichnung.
 
 Die Ressource wird über die offizielle HTTP-Static-Path-Schnittstelle bereitgestellt. Die Dashboard-Ressourcen werden nicht automatisch bearbeitet. Bei Aktualisierungen die Versionsangabe in der Ressourcen-URL ändern und den Browser neu laden. Falls die Karte nicht gefunden wird, zuerst den HA-Neustart, die Ressourcen-URL und den Planungssensor prüfen.
+
+## Raumlernen und Ressourcen (v0.1.19)
+
+Unter dem Raumstatus der Cleaning-Plan-Karte erscheinen die gelernte Reinigungsfläche und die geschätzte Reinigungsdauer. Beim Aufklappen stehen die hinterlegte Fläche, getrennte Dauern nach Reinigungsmodus, Stichprobenzahl und letzter Lernzeitpunkt. Solange keine geeignete Stichprobe vorliegt, erscheint „Lernphase“. Die hinterlegte Fläche wird nicht überschrieben.
+
+Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können gelernt werden; Sammelaufträge benötigen zusätzlich eindeutig beobachtete, mit der Historie übereinstimmende Flächen- und Zeitzähler je Segment. Bei unklaren Raumwechseln, fehlenden Zählern, Neustarts oder unbestätigten Abschlüssen werden keine Raumwerte erfunden. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
+
+### Drei Reinigungsmittel
+
+In **Ressourcen und Wartung je Roboter → Verbrauchserfassung und Tankkapazitäten** für A, B und C jeweils Bezeichnung, nutzbare Kapazität in Litern (z. B. 0,25 = 250 ml) und Warnschwelle eintragen. 0 deaktiviert die separate Schätzung des Behälters. Die festen Dosierkanäle für Bodenreinigung und Moppwäsche können konfiguriert werden; in den Raumeinstellungen kann die Bodendosierung überschrieben werden. „Unbekannt“ verhindert eine unbelegte Zuordnung. „Raum“ bei Moppwäsche ist nur dann auswertbar, wenn alle beteiligten Wischräume denselben Kanal verwenden.
+
+Es gibt keine verifizierte automatische Dosierkanal-Erkennung für alle Dreame-Modelle. Die Kanalzuordnung nur einstellen, wenn die tatsächliche feste Dosierung bekannt ist. Ein Moppbuchstabe beweist keinen Reinigungsmittelkanal. Bei wechselnder oder unklarer Dosierung, fehlender Beobachtung und externen Aufträgen kann die Schätzung unbekannt werden. Die drei Behälter werden unabhängig gelernt. Unter NFC-Wartung je Behälter einen Tag für vollständiges Auffüllen und optional einen separaten Tag für vollständig leer und anschließend vollständig aufgefüllt konfigurieren. Nur ein bestätigter vollständiger Leer-bis-voll-Zyklus liefert einen Kalibrierungspunkt. Die Karte zeigt die Schätzungen; Details stehen in den Attributen der bestehenden Ressourcenwarnung und Reinigungsplanung.
+
+### Wartung und NFC-Buchung an Home Inventory
+
+Individuelle Warnschwellen für Hauptbürste, Seitenbürste, Filter und Staubbeutel konfigurieren. Die Karte zeigt Austauschbedarf bzw. Prüfhinweise aus den vorhandenen Ressourcenwarnungen. Für jedes Ersatzteil einen eindeutigen NFC-Tag zuordnen und optional die Inventory-Ereignisse aktivieren. Nur bestätigte NFC-Wartung löst ein Ereignis aus, keine Warnung und kein Gerätebutton. Für Teile wird die Menge 1 übergeben; bei Reinigungsmittel-Nachfüllung muss die tatsächliche Menge separat bestimmt werden.
+
+Eine Home-Assistant-Automation kann das Ereignis `dodena_cleaning_manager_maintenance_confirmed` als Auslöser verwenden und den passenden Artikel in [DODENA Home Inventory](https://github.com/grchb-82/dodena_home_inventory) verbuchen. Beispiel (Roboter und Artikelnummer durch die eigenen Werte ersetzen):
+
+```yaml
+alias: Hauptbürste ausbuchen
+triggers:
+  - trigger: event
+    event_type: dodena_cleaning_manager_maintenance_confirmed
+    event_data:
+      robot: vacuum.example
+      consumable: main_brush
+      action: replacement
+actions:
+  - action: dodena_home_inventory.consume
+    data:
+      article_number: ART-000001
+      quantity: "{{ trigger.event.data.quantity }}"
+      event_key: "{{ trigger.event.data.event_key }}"
+mode: queued
+```
+
+Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen. Optional den Lagerort anhand der Home-Inventory-Konfiguration angeben. Pro physischem Austausch nur einen Buchungsweg verwenden; keine zusätzliche Ausbuchung direkt beim rohen `tag_scanned`-Ereignis. Die Wartung wird vor dem Ereignis gespeichert. Mehrfachscans innerhalb von 30 Sekunden werden unterdrückt; die eindeutige `event_key` ermöglicht eine idempotente Inventory-Buchung desselben Ereignisses. Die HA-Ereignisschnittstelle ist keine persistente Zustellwarteschlange: Bei Ausfall des Empfängers oder fehlgeschlagener Automation die Lagerbuchung prüfen und ggf. mit demselben gespeicherten Buchungsschlüssel wiederholen. Die Integrationen haben keine gegenseitige Installationspflicht.
 
 ## Priorisierte Einzelraumreinigung und Moppgruppen
 
@@ -64,7 +102,7 @@ Unter **Konfigurieren → Ressourcen und Wartung je Roboter** den Roboter auswä
 
 ### Verbrauchserfassung und Home Inventory
 
-Der Cleaning Manager erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise und Kosten werden in Home Inventory verwaltet; eine automatische Kopplung an Home Inventory ist nicht Bestandteil dieser Version. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
+Der Cleaning Manager erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise, Kosten und Lagerbestände werden in Home Inventory verwaltet. Die optionale NFC-Ereignisschnittstelle wird unten beschrieben. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
 
 ### NFC-Wartung
 

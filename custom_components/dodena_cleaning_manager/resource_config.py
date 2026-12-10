@@ -6,7 +6,10 @@ MATERIALS = ('filter', 'main_brush', 'side_brush', 'mop_pad', 'tank_filter', 'si
              'sensor_dirty', 'wheel', 'washboard_cleaning', 'water_outlet_filter')
 CYCLES = ('fresh_water', 'dirty_water', 'dust_bag', 'detergent')
 ACTIONS = (*CYCLES, *MATERIALS, 'water_change', 'dirty_water_full', 'dust_bag_full', 'reset_learning')
-TAG_ACTIONS = (*CYCLES, *MATERIALS, 'water_change', 'dirty_water_full', 'dust_bag_full')
+CHANNELS = ('detergent_a', 'detergent_b', 'detergent_c')
+CHANNEL_ACTIONS = (*CHANNELS, *(key + '_empty' for key in CHANNELS))
+TRACKED_REPLACEMENTS = ('main_brush', 'side_brush', 'filter', 'dust_bag')
+TAG_ACTIONS = (*CYCLES, *MATERIALS, 'water_change', 'dirty_water_full', 'dust_bag_full', *CHANNEL_ACTIONS)
 STATUS_FIELDS = {'fresh_water': 'clean_water', 'dirty_water': 'dirty_water',
                  'dust_bag': 'dust_bag_status', 'detergent': 'detergent'}
 RESET_FIELDS = {**{k:k for k in MATERIALS}, 'sensor_dirty':'sensor'}
@@ -14,7 +17,12 @@ DEFAULTS = {'enabled': False, 'nfc_enabled': False, 'auto_refill': False,
             'notify': False, 'reset_vendor': False, 'scanner_ids': '',
             'fresh_capacity': 0.0, 'dirty_capacity': 0.0, 'detergent_capacity': 0.0,
             'warning_percent': 20, 'wash_weight': 5,
-            **{f'tag_{k}': '' for k in TAG_ACTIONS}}
+            **{f'tag_{k}': '' for k in TAG_ACTIONS},
+            **{f'{k}_capacity': 0.0 for k in CHANNELS},
+            **{f'{k}_name': k[-1].upper() for k in CHANNELS},
+            **{f'{k}_warning_percent': 20 for k in (*CHANNELS, *TRACKED_REPLACEMENTS)},
+            'detergent_floor_channel': 'unknown', 'detergent_wash_channel': 'unknown',
+            'inventory_event': False}
 
 
 def without_legacy_prices(options):
@@ -38,13 +46,27 @@ def validate(raw):
     if not isinstance(raw, dict) or set(raw)-set(DEFAULTS):
         raise ValueError('Invalid resource configuration')
     result = {**DEFAULTS, **raw}
-    for key in ('enabled','nfc_enabled','auto_refill','notify','reset_vendor'):
+    for key in ('enabled','nfc_enabled','auto_refill','notify','reset_vendor','inventory_event'):
         if type(result[key]) is not bool:
             raise ValueError('Invalid resource toggle')
-    for key in ('fresh_capacity','dirty_capacity','detergent_capacity'):
+    for key in ('fresh_capacity','dirty_capacity','detergent_capacity', *(k+'_capacity' for k in CHANNELS)):
         result[key] = numeric(result[key], 100)
     for key in ('warning_percent','wash_weight'):
         result[key] = integer(result[key], 0 if key == 'warning_percent' else 1, 100)
+    for key in (*CHANNELS, *TRACKED_REPLACEMENTS):
+        field = key + '_warning_percent'
+        result[field] = integer(raw.get(field, result['warning_percent']), 0, 100)
+    for key in CHANNELS:
+        field = key + '_name'
+        if not isinstance(result[field], str) or not 1 <= len(result[field].strip()) <= 80:
+            raise ValueError('Invalid detergent name')
+        result[field] = result[field].strip()
+    for field in ('detergent_floor_channel', 'detergent_wash_channel'):
+        allowed = ('unknown', *CHANNELS, 'room') if field == 'detergent_wash_channel' else ('unknown', *CHANNELS)
+        if result[field] not in allowed:
+            raise ValueError('Invalid detergent channel')
+        if result[field] in CHANNELS and not result[result[field] + '_capacity']:
+            raise ValueError('Selected detergent channel needs a capacity')
     for key in result:
         if key.startswith('tag_') or key == 'scanner_ids':
             value = result[key]

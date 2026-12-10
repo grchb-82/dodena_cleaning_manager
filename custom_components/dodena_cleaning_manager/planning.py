@@ -1,6 +1,6 @@
 """Read-only, language-independent timeline data for the Lovelace card."""
 from datetime import timedelta
-from . import due_forecast, model
+from . import due_forecast, model, room_learning, resource_config as rc, detergents
 from .queue_overview import review_required
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -60,5 +60,27 @@ def snapshot(manager, now):
                      'immediate': key in state.get('immediate_requests', {}),
                      'activity': active.get(key), 'automatic_enabled': f['automatic_enabled'],
                      'overdue_hours': f['overdue_hours'],
-                     'last_result': (room.get('last_result') or {}).get('result')})
-    return {'schema': SCHEMA, 'rooms': rows, 'timezone': getattr(manager.hass.config, 'time_zone', 'UTC')}
+                     'last_result': (room.get('last_result') or {}).get('result'),
+                     'learning': room_learning.summary(room, config)})
+    result = {'schema': SCHEMA, 'rooms': rows, 'timezone': getattr(manager.hass.config, 'time_zone', 'UTC')}
+    result['observed_phases'] = {robot: dict(phase, minutes_by_phase=dict(phase['minutes_by_phase']))
+                                 for robot, phase in state.get('last_observed_phases', {}).items()
+                                 if isinstance(phase, dict) and isinstance(phase.get('minutes_by_phase'), dict)}
+    runtime = getattr(manager, 'resources', None)
+    if runtime is not None:
+        result['resources'] = []
+        for robot in runtime.robots():
+            cfg = runtime.configs[robot]
+            record = state.get('resources', {}).get(robot)
+            if not record:
+                continue
+            warnings = record.get('warnings', [])
+            replacement = {}
+            for key in rc.TRACKED_REPLACEMENTS:
+                codes = [code for code in warnings if code.startswith(key+':')]
+                required = any(code.endswith((':vendor_threshold', ':estimated_threshold')) for code in codes)
+                replacement[key] = {'required': required, 'warnings': codes,
+                                    'last_confirmation': record['maintenance'].get(key, {}).get('at')}
+            result['resources'].append({'robot': robot, 'replacement': replacement,
+                'detergent_channels': detergents.estimates(record, cfg)})
+    return result

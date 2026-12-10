@@ -51,7 +51,8 @@
           "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
           "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
           "mop_interval_hours": "Wischintervall (h, 0 = aus)",
-          "toilet": "Raum als Toilette kennzeichnen"
+          "toilet": "Raum als Toilette kennzeichnen",
+          "detergent_channel": "Festes Dosierfach für diesen Raum (inherit = Robotervorgabe, unknown = unbekannt)"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
@@ -81,7 +82,8 @@
           "custom_mopping_route": "Individuelle Wischroute (Mopping Settings, alternativ zur Reinigungsroute)",
           "vacuum_interval_hours": "Saugintervall (h, 0 = aus)",
           "mop_interval_hours": "Wischintervall (h, 0 = aus)",
-          "toilet": "Raum als Toilette kennzeichnen"
+          "toilet": "Raum als Toilette kennzeichnen",
+          "detergent_channel": "Festes Dosierfach für diesen Raum (inherit = Robotervorgabe, unknown = unbekannt)"
         },
         "data_description": {
           "cleaning_mode": "Individuelle Raumreinigung in Dreame aktivieren. Einstellungen bleiben im Roboter gespeichert; nur unterstützte Optionen werden ausgeführt.",
@@ -230,7 +232,7 @@
       },
       "resource_settings": {
         "title": "Ressourcenerfassung",
-        "description": "Kapazität = nutzbares Volumen bis zur Herstellerwarnung, 0 = unbekannt. Schätzwerte sperren keine Reinigung. Zuerst eine vollständige Befüllung bestätigen.",
+        "description": "Kapazität = nutzbares Volumen bis zur Herstellerwarnung, 0 = unbekannt. Schätzwerte sperren keine Reinigung. Zuerst eine vollständige Befüllung bestätigen. Dosierfach nur auswählen, wenn die Zuordnung in Dreame feststeht. Bei wechselnder oder unbekannter Dosierung unbekannt lassen.",
         "data": {
           "enabled": "Ressourcenmanagement aktivieren",
           "auto_refill": "Vollständige Befüllung annehmen, wenn Wassermangel endet",
@@ -240,7 +242,23 @@
           "dirty_capacity": "Nutzbare Schmutzwasserkapazität (l)",
           "detergent_capacity": "Nutzbare Reinigungsmittelkapazität (l)",
           "warning_percent": "Warnschwelle (%; 0 = aus)",
-          "wash_weight": "Moppwäsche-Lastäquivalent (m², kein gemessenes Volumen)"
+          "wash_weight": "Moppwäsche-Lastäquivalent (m², kein gemessenes Volumen)",
+          "main_brush_warning_percent": "Hauptbürste – Austauschschwelle (%; 0 = aus)",
+          "side_brush_warning_percent": "Seitenbürste – Austauschschwelle (%; 0 = aus)",
+          "filter_warning_percent": "Filter – Austauschschwelle (%; 0 = aus)",
+          "dust_bag_warning_percent": "Staubbeutel – Austauschschwelle (%; 0 = aus)",
+          "detergent_a_capacity": "Reinigungsmittel A – nutzbare Kapazität (l)",
+          "detergent_a_name": "Reinigungsmittel A – Bezeichnung",
+          "detergent_a_warning_percent": "Reinigungsmittel A – Warnschwelle (%; 0 = aus)",
+          "detergent_b_capacity": "Reinigungsmittel B – nutzbare Kapazität (l)",
+          "detergent_b_name": "Reinigungsmittel B – Bezeichnung",
+          "detergent_b_warning_percent": "Reinigungsmittel B – Warnschwelle (%; 0 = aus)",
+          "detergent_c_capacity": "Reinigungsmittel C – nutzbare Kapazität (l)",
+          "detergent_c_name": "Reinigungsmittel C – Bezeichnung",
+          "detergent_c_warning_percent": "Reinigungsmittel C – Warnschwelle (%; 0 = aus)",
+          "detergent_floor_channel": "Fest eingestelltes Dosierfach für Bodenreinigung (unbekannt = keine Zuordnung)",
+          "detergent_wash_channel": "Festes Dosierfach für Moppwäsche (room = eindeutige Raumzuordnung, unknown = unbekannt)",
+          "inventory_event": "Home-Inventory-Ereignis nach bestätigtem NFC-Wechsel senden"
         }
       },
       "resource_nfc": {
@@ -254,8 +272,8 @@
           "tag_dust_bag": "Staubbeutel gewechselt",
           "tag_detergent": "Reinigungsmittel aufgefüllt",
           "tag_filter": "Filter gewechselt",
-          "tag_main_brush": "Hauptbürste – Wartung bestätigen",
-          "tag_side_brush": "Seitenbürste – Wartung bestätigen",
+          "tag_main_brush": "Hauptbürste gewechselt",
+          "tag_side_brush": "Seitenbürste gewechselt",
           "tag_mop_pad": "Wischpads – Wartung bestätigen",
           "tag_tank_filter": "Tankfilter – Wartung bestätigen",
           "tag_silver_ion": "Silberionenmodul – Wartung bestätigen",
@@ -265,7 +283,13 @@
           "tag_water_outlet_filter": "Wasserauslassfilter – Wartung bestätigen",
           "tag_water_change": "Kompletter Wasserwechsel",
           "tag_dirty_water_full": "Vollen Schmutzwassertank entleert (Kalibrierung)",
-          "tag_dust_bag_full": "Vollen Staubbeutel gewechselt (Kalibrierung)"
+          "tag_dust_bag_full": "Vollen Staubbeutel gewechselt (Kalibrierung)",
+          "tag_detergent_a": "Reinigungsmittel A vollständig aufgefüllt",
+          "tag_detergent_a_empty": "Reinigungsmittel A nach leerem Behälter vollständig aufgefüllt (Kalibrierung)",
+          "tag_detergent_b": "Reinigungsmittel B vollständig aufgefüllt",
+          "tag_detergent_b_empty": "Reinigungsmittel B nach leerem Behälter vollständig aufgefüllt (Kalibrierung)",
+          "tag_detergent_c": "Reinigungsmittel C vollständig aufgefüllt",
+          "tag_detergent_c_empty": "Reinigungsmittel C nach leerem Behälter vollständig aufgefüllt (Kalibrierung)"
         }
       }
     },

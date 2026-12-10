@@ -1,45 +1,45 @@
-# DODENA Cleaning Manager v0.1.18
+# DODENA Cleaning Manager v0.1.19
 
-## Compact Lovelace Cleaning Timeline
+**Adaptive Resource Learning and Consumable Management**
 
-### Fixes
+## Fixes
 
-- Classify normal final station activity separately from completion errors.
-- Add a dedicated completion activity sensor.
-- Identify historical room cleaning errors and expose the current failure status.
+- Reject ambiguous moisture-weighted consumption estimates and detergent switch changes during cleaning.
+- Invalidate affected resource estimates when unaccounted external activity is observed.
+- Distinguish current cleaning counters from cumulative or historical counters.
 
-### Cleaning Planning Card
+## Adaptive Room Learning
 
-- Add a compact, responsive Gantt-style Lovelace card for all configured rooms.
-- Show the last confirmed cleaning, interval start, next due date and earliest possible cleaning start on a shared timeline.
-- Highlight overdue intervals in red and display a moving current-time marker.
-- Display waiting, priority, active, interrupted, paused and review-required room states alongside interval status.
-- Add automatic planning sensor discovery, optional source selection, urgency and alphabetical sorting, and configurable past and future time ranges.
-- Expand individual rows to inspect interval anchors and separate vacuuming and mopping due dates.
-- Support German and English labels, Home Assistant time zones, and light and dark themes.
+- Learn cleaning area and duration for each robot, map, room and configured cleaning profile.
+- Derive robust estimates from recent confirmed observations.
+- Separate observed cleaning and station phases.
+- Use learned room areas to improve water consumption weighting.
+- Show learned values and sample details directly in the Cleaning Plan card.
 
-### Planning Data
+## Detergent Management
 
-- Add a central planning sensor with language-independent structured room data.
-- Publish confirmed cleaning times, interval forecasts and reservation status for dashboard visualization.
-- Provide the bundled card through a static JavaScript module resource without an additional frontend integration.
+- Configure three independent detergent compartments with individual names, capacities and warning thresholds.
+- Configure floor and mop-washing dosing channels, including room-specific assignments.
+- Learn compartment consumption from confirmed empty-to-full cycles.
+- Support individual NFC refill and calibration confirmations.
+- Display compartment estimates and unknown states in the Cleaning Plan card.
 
-### Setup
+## Consumable Maintenance and Inventory
 
-1. Install v0.1.18 and restart Home Assistant.
-2. Add `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.18` as a JavaScript module under dashboard resources.
-3. Add a manual dashboard card:
+- Configure replacement thresholds for the main brush, side brush, filter and dust bag.
+- Display replacement warnings and inspection hints in the Cleaning Plan card.
+- Emit optional maintenance confirmation events after persistent NFC confirmations.
+- Include unique booking keys for idempotent Home Inventory consumption actions.
+- Configure inventory booking through Home Assistant event-triggered automations.
 
-```yaml
-type: custom:dodena-cleaning-card
-title: Cleaning plan
-past_hours: 72
-future_hours: 48
-sort: urgency
-```
+## Setup
 
-The earliest start marker represents a possible scheduled batch check, not a confirmed appointment. Active rooms represent managed reservations, not necessarily current physical cleaning. The card is read-only.
+Restart Home Assistant after installation and update the dashboard resource URL to:
 
-### Release Status
+`/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.19`
+
+Configure detergent capacities and known dosing assignments in the resource settings. Learning requires attributable observations; ambiguous consumption remains unknown. See the README for NFC calibration and Home Inventory automation setup.
+
+## Release Status
 
 Experimental

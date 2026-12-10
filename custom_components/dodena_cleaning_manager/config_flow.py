@@ -193,7 +193,9 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 schema[key] = selector.NumberSelector(selector.NumberSelectorConfig(
                     min=0, max=100,
                     step=0.01, mode=selector.NumberSelectorMode.BOX))
-            elif field in ('warning_percent', 'wash_weight'):
+            elif field in ('detergent_floor_channel', 'detergent_wash_channel'):
+                schema[key] = vol.In(('unknown', *rc.CHANNELS, 'room') if field == 'detergent_wash_channel' else ('unknown', *rc.CHANNELS))
+            elif field.endswith('warning_percent') or field == 'wash_weight':
                 schema[key] = number_selector(1 if field == 'wash_weight' else 0,100)
             else:
                 schema[key] = str
@@ -647,6 +649,8 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             try:
                 candidate = {**old, **{k: user_input[k] for k in profiles.DEFAULTS if k in user_input}}
                 profiles.profile(candidate)
+                if user_input.get('detergent_channel', old.get('detergent_channel', 'inherit')) not in ('inherit', 'unknown', *rc.CHANNELS):
+                    raise ValueError('Invalid room detergent channel')
                 if (robot, segment) == (old.get('vacuum'), old.get('segment')):
                     known = self.known_profile_options(candidate)
                     for field, offered in known.items():
@@ -685,6 +689,8 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                 update_separate(new, user_input)
                 if 'toilet' in user_input:
                     new['toilet'] = user_input['toilet']
+                if 'detergent_channel' in user_input:
+                    new['detergent_channel'] = user_input['detergent_channel']
                 area_id = user_input.get('area_id') or ''
                 if area_id and not areas.async_get_area(area_id):
                     errors['area_id'] = 'invalid_area'
@@ -720,6 +726,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             vol.Required('area', default=old.get('area', 0)): number_selector(0, 10000),
             vol.Required('max_wait_hours', default=old.get('max_wait_hours', 0)): number_selector(0, 720),
             vol.Optional('toilet', default=old.get('toilet', False)): bool,
+            vol.Optional('detergent_channel', default=old.get('detergent_channel', 'inherit')): vol.In(('inherit', 'unknown', *rc.CHANNELS)),
             **profile_schema(old, self.moisture_control(old), self.known_profile_options(old)), **interval_schema(old)})
         suggested = {'area': 0, 'max_wait_hours': 0, **old, **profiles.profile(old), 'interval_hours': self.current_interval(key)}
         suggested.update({f'{task}_interval_hours': value for task, value in separate_intervals(old).items()})

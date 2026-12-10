@@ -8,23 +8,12 @@ from copy import deepcopy
 import math
 import re
 from zoneinfo import ZoneInfo
-from . import completion, model, resource_config as rc
+from . import completion, model, resource_config as rc, detergents
 
-MAX_SAMPLES = 12
+from .resource_cycles import MAX_SAMPLES, number, new_cycle, rate, cycle_fraction
 DEBOUNCE = timedelta(seconds=30)
 WATER = ('fresh_water', 'dirty_water')
 TERMINAL = {'fresh_water': 'low_water', 'detergent': 'low_detergent'}
-
-
-def number(value, maximum=1e9):
-    if isinstance(value, str):
-        try:
-            value = float(value)
-        except ValueError:
-            return None
-    if type(value) not in (int, float) or not 0 <= value <= maximum or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def capacity(cfg, key):
@@ -34,10 +23,6 @@ def capacity(cfg, key):
 
 def signature(cfg):
     return [cfg[k] for k in ('fresh_capacity','dirty_capacity','detergent_capacity','wash_weight')]
-
-
-def new_cycle():
-    return {'at': None, 'work': 0.0, 'valid': False, 'samples': [], 'terminal_work': None}
 
 
 def new_record(cfg):
@@ -76,6 +61,7 @@ def get_record(state, robot, cfg):
     if record['signature'] != signature(cfg):
         record['signature'] = signature(cfg)
         record['cycles'] = {key:new_cycle() for key in rc.CYCLES}
+    detergents.ensure(record, cfg)
     return record
 
 
@@ -111,33 +97,19 @@ def invalidate(record):
     for cycle in record['cycles'].values():
         cycle['valid'] = False
         cycle['terminal_work'] = None
-
-
-def rate(cycle, cap):
-    samples = [v for v in cycle['samples'] if number(v) is not None and v > 0]
-    return cap / (sum(samples)/len(samples)) if cap > 0 and samples else None
-
-
-def cycle_fraction(cycle):
-    if not cycle['at'] or not cycle['valid']:
-        return None
-    if cycle['terminal_work'] is not None:
-        return 1.0
-    unit_rate = rate(cycle, 1)
-    if cycle['work'] == 0:
-        return 0.0
-    return min(1.0, cycle['work'] * unit_rate) if unit_rate is not None else None
+    detergents.invalidate(record)
 
 
 def mark_maintenance(record, cfg, action, now, source, *, active=False):
     """One event per material within debounce; never infer empty/full from a scan."""
-    if action not in rc.ACTIONS:
+    if action not in (*rc.ACTIONS, *rc.CHANNEL_ACTIONS):
         raise ValueError('Unknown maintenance action')
     if action == 'reset_learning':
         record.pop('refill_pending',None)
         record['cycles'] = {key:new_cycle() for key in rc.CYCLES}
+        detergents.reset(record, cfg)
         return [action]
-    keys = WATER if action == 'water_change' else (action.removesuffix('_full'),) if action in ('dirty_water_full','dust_bag_full') else (action,)
+    keys = WATER if action == 'water_change' else (action.removesuffix('_full'),) if action in ('dirty_water_full','dust_bag_full') else (action.removesuffix('_empty'),) if action in rc.CHANNEL_ACTIONS else (action,)
     changed = []
     for key in keys:
         previous = record['maintenance'].get(key, {})
@@ -157,6 +129,8 @@ def mark_maintenance(record, cfg, action, now, source, *, active=False):
             record.pop('refill_pending',None)
             if source != 'assumed_refill' and record['statuses'].get(key) != 'installed':
                 record['fresh_confirmation_awaiting_clear'] = True
+        if key in rc.CHANNELS:
+            detergents.maintain(record, cfg, key, empty=action.endswith('_empty'), now=now, active=active)
         if key in rc.CYCLES:
             cycle = record['cycles'][key]
             # Dirty tank and dust bag are ambiguous on Dreame. Only an explicit
@@ -242,6 +216,9 @@ def observe_vendor(record, cfg, snapshot, now, *, active=False):
 
 def observe_batch(batch, snapshot):
     """Count observed station episodes, never presume a missed episode was zero."""
+    initial = batch.get('resource_detergent')
+    if initial is not None and list(initial) != [snapshot.get('mopping_with_detergent'), snapshot.get('mop_washing_with_detergent')]:
+        batch['resource_detergent_changed'] = True
     tracking = batch.setdefault('resource_observation', {'wash':None,'empty':None,'washes':0,'emptyings':0,'complete':False})
     for field, current, running, paused in (
             ('wash', snapshot.get('wash_status'), 'washing', 'paused'),
@@ -258,7 +235,8 @@ def begin_batch(batch, snapshot, rooms):
     batch['resource_observation'] = {'wash':snapshot.get('wash_status'), 'empty':snapshot.get('empty_status'),
                                      'washes':0,'emptyings':0,'complete':snapshot.get('wash_status') in ('idle','drying')}
     batch['resource_profile'] = {key:{'area':rooms[key].get('area',0),
-        'wetness':rooms[key].get('wetness_level',0)} for key in batch['jobs']}
+        'wetness':rooms[key].get('wetness_level',0),
+        'detergent_channel':rooms[key].get('detergent_channel','inherit')} for key in batch['jobs']}
     batch['resource_detergent'] = [snapshot.get('mopping_with_detergent'), snapshot.get('mop_washing_with_detergent')]
 
 
@@ -273,7 +251,7 @@ def area_value(row):
 def split_area(batch, area, successful):
     """Classify homogeneous modes; mixed allocation requires known weights and all rooms confirmed."""
     jobs = batch['jobs']
-    modes = {key: model.MODE_TASKS.get(job.get('executed_mode')) for key, job in jobs.items()}
+    modes = {key: model.MODE_TASKS.get(batch.get('learning_modes', {}).get(key, job.get('executed_mode'))) for key, job in jobs.items()}
     if any(v is None for v in modes.values()):
         return None, None, None
     if len(set(modes.values())) == 1:
@@ -281,7 +259,9 @@ def split_area(batch, area, successful):
         weights = {key: number(batch.get('resource_profile',{}).get(key,{}).get('area')) or 0 for key in jobs}
         # Moisture weighting is only meaningful with a common value or known room shares.
         wet = [batch.get('resource_profile',{}).get(k,{}).get('wetness',0) or 16 for k in jobs]
-        factor = wet[0]/16 if len(set(wet))==1 else (sum(weights[k]*w for k,w in zip(jobs,wet))/sum(weights.values())/16 if all(weights.values()) else 1)
+        factor = (1 if 'mop' not in tasks else wet[0]/16 if len(set(wet))==1 else
+                  sum(weights[k]*w for k,w in zip(jobs,wet))/sum(weights.values())/16
+                  if all(weights.values()) and set(successful) == set(jobs) else None)
         return area if 'vacuum' in tasks else 0, area if 'mop' in tasks else 0, factor
     weights = {key:number(batch.get('resource_profile',{}).get(key,{}).get('area')) for key in jobs}
     if set(successful) != set(jobs) or not all(weights.values()):
@@ -313,10 +293,13 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
     tracking = batch.get('resource_observation',{})
     washes, emptyings = tracking.get('washes',0), tracking.get('emptyings',0)
     vacuum, mop, factor = split_area(batch, area, successful)
-    complete = bool(tracking.get('complete')) and not batch.get('resource_interrupted') and vacuum is not None
+    complete = bool(tracking.get('complete')) and not batch.get('resource_interrupted') and vacuum is not None and factor is not None
     delta = {'jobs':1,'area':area,'vacuum_area':vacuum or 0,'mop_area':mop or 0,
              'washes':washes,'emptyings':emptyings,'unclassified_jobs':int(vacuum is None),
              'incomplete_observations':int(not complete),'fresh_estimated_l':0.0,'fresh_estimated_jobs':0}
+    detergents.account(record, cfg, batch, snapshot, complete=complete,
+                       mop_work=(mop or 0)*(factor or 1), wash_work=cfg['wash_weight']*washes,
+                       successful=successful)
     if not complete:
         for key in ('fresh_water','dirty_water','detergent'):
             record['cycles'][key]['valid'] = False
@@ -329,7 +312,7 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
         detergent = batch.get('resource_detergent') or (None,None)
         final_detergent = (snapshot.get('mopping_with_detergent'),snapshot.get('mop_washing_with_detergent'))
         detergent_work = ((mop*factor if detergent[0]=='on' else 0) + (cfg['wash_weight']*washes if detergent[1]=='on' else 0))
-        if list(detergent) != list(final_detergent) or any(v not in ('on','off') for v in detergent):
+        if batch.get('resource_detergent_changed') or list(detergent) != list(final_detergent) or any(v not in ('on','off') for v in detergent):
             record['cycles']['detergent']['valid'] = False
         fresh = record['cycles']['fresh_water']
         coefficient = rate(fresh,capacity(cfg,'fresh_water'))
@@ -399,9 +382,13 @@ def warnings(record,cfg,now):
         status=est['status']
         if status in ('low_water','not_installed','not_installed_or_full','check','low_detergent'):
             result.append(key+':'+status)
-        elif cfg['warning_percent'] and est['percent'] is not None and (est['percent'] >= 100-cfg['warning_percent'] if key=='dirty_water' else est['percent'] <= cfg['warning_percent']):
+        elif (threshold := cfg.get(key+'_warning_percent', cfg['warning_percent'])) and est['percent'] is not None and (est['percent'] >= 100-threshold if key=='dirty_water' else est['percent'] <= threshold):
             result.append(key+':estimated_threshold')
     for key,item in record['vendor'].items():
-        if item.get('available') and item.get('percent') is not None and cfg['warning_percent'] and item['percent']<=cfg['warning_percent']:
+        threshold = cfg.get(key+'_warning_percent', cfg['warning_percent'])
+        if item.get('available') and item.get('percent') is not None and threshold and item['percent']<=threshold:
             result.append(key+':vendor_threshold')
+    for key, item in detergents.estimates(record, cfg).items():
+        if item['warning_percent'] and item['percent'] is not None and item['percent'] <= item['warning_percent']:
+            result.append(key+':estimated_threshold')
     return sorted(result)

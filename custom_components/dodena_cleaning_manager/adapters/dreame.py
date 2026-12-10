@@ -90,6 +90,7 @@ class DreameAdapter:
         entries = er.async_entries_for_device(registry, entry.device_id)
         fields = {'cleaning_count': 'count', 'cleaning_history': 'history',
                   'task_status': 'task_status', 'error': 'error', 'battery_level': 'battery',
+                  'cleaned_area': 'cleaned_area', 'cleaning_time': 'cleaning_time',
                   'self_clean_frequency': 'wash_frequency', 'self_clean_area': 'wash_area',
                   'self_clean_time': 'wash_time', 'clean_water_tank_status': 'clean_water',
                   'dirty_water_tank_status': 'dirty_water', 'detergent_status': 'detergent',
@@ -102,9 +103,11 @@ class DreameAdapter:
         resource_fields |= {'self_wash_base_status','auto_empty_status','dust_bag_status','low_water_warning',
                             'clean_water_tank_status','dirty_water_tank_status','detergent_status'}
         resource_switches = {'mopping_with_detergent','mop_washing_with_detergent'}
+        learning_fields = {'cleaned_area','cleaning_time','self_wash_base_status','auto_empty_status'}
         matches = {key: [] for key in fields}
         for candidate in entries:
-            if (candidate.platform != 'dreame_vacuum' or candidate.config_entry_id != entry.config_entry_id
+            if (candidate.platform != 'dreame_vacuum' or getattr(candidate, 'disabled_by', None) is not None
+                    or candidate.config_entry_id != entry.config_entry_id
                     or candidate.device_id != entry.device_id):
                 continue
             domain = candidate.entity_id.split('.', 1)[0]
@@ -118,16 +121,23 @@ class DreameAdapter:
             if '_room_' in suffix or '_room_' in unique or (translation and 'room_' in translation):
                 continue
             keys = [k for k in fields if translation == k or (not translation and suffix.endswith('_' + k))]
+            if not translation:
+                keys = [k for k in keys if k not in ('cleaned_area', 'cleaning_time')
+                        or not any(name.endswith('_' + prefix + '_' + k)
+                                   for name in (suffix, unique) for prefix in ('total', 'last', 'previous'))]
             if domain != 'sensor':
                 keys = [k for k in keys if k not in ('cleaning_count', 'cleaning_history', 'task_status',
                                                      'error', 'battery_level')]
             keys = [k for k in keys if (k not in resource_fields or domain == 'sensor')
-                    and (k not in resource_switches or domain == 'switch')]
+                    and (k not in resource_switches or domain == 'switch')
+                    and (k not in learning_fields or domain == 'sensor')]
             if keys:
                 key = max(keys, key=len)
                 matches[key].append(candidate.entity_id)
         snapshot['resource_supported'] = [key for key in sorted(resource_fields) if len(matches[key]) == 1]
         snapshot['resource_sources'] = {fields[key]:matches[key][0] for key in resource_fields | resource_switches
+                                        if len(matches[key]) == 1}
+        snapshot['learning_sources'] = {fields[key]:matches[key][0] for key in learning_fields
                                         if len(matches[key]) == 1}
         for key, candidates in matches.items():
             if len(candidates) != 1:

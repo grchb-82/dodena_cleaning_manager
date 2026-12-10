@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
 from .const import DOMAIN
 from .planning import STATION_WAIT, station_wait
+from . import room_learning
 from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
@@ -52,7 +53,11 @@ class Manager:
         if any(not room_config.can_remove(next_state, key) for key in orphaned):
             raise HomeAssistantError('Removed room still has unresolved work')
         model.ensure_rooms(next_state, self.rooms)
+        if not isinstance(next_state.get('last_observed_phases', {}), dict):
+            next_state.pop('last_observed_phases', None)
         for key, room in next_state['rooms'].items():
+            if 'room_learning' in room and key in self.rooms:
+                room['room_learning'] = room_learning.observations(room, self.rooms[key])
             room.setdefault('last_failed_attempt', None)
             count = room.get('consecutive_failures', 0)
             if type(count) is not int or not 0 <= count <= 1000000:
@@ -99,6 +104,8 @@ class Manager:
                 batch['status'] = 'uncertain'
             batch.pop('recovery_dock', None)
             completion.resume(batch)
+            if batch.get('learning_profiles'):
+                batch['learning_interrupted'] = True
         immediate.reset_observations(next_state)
         self.resources.load(next_state)
         await self.commit(next_state)
@@ -393,6 +400,12 @@ class Manager:
                 snapshot = self.telemetry(robot)
                 self.resources.observe(batch, robot, snapshot)
                 successful = completion.evaluate(batch, snapshot, utcnow())
+                try:
+                    room_learning.observe_phase(batch, snapshot, now)
+                    room_learning.observe_counters(batch, snapshot, now)
+                except Exception:
+                    _LOGGER.exception('Unable to observe room learning for %s', robot)
+                    batch['learning_interrupted'] = True
                 evidence = batch.get('evidence') or {}
                 review = evidence.get('review') or batch.get('completion_review')
                 if not was_invalid and review in ('non_room_task', 'non_room_history'):
@@ -409,6 +422,13 @@ class Manager:
                             outcome['source'] = 'dreame'
                             if outcome['result'] == 'failed':
                                 outcome['code'] = 'not_completed'
+                    try:
+                        room_learning.record(state, self.rooms, robot, batch, snapshot, successful, now)
+                        phase = room_learning.phase_summary(batch)
+                        if phase is not None:
+                            state.setdefault('last_observed_phases', {})[robot] = phase
+                    except Exception:
+                        _LOGGER.exception('Unable to save optional room learning for %s', robot)
                     self.resources.finish(state, robot, batch, snapshot, successful, now)
                     model.resolve(state, robot, batch['id'], successful, at, outcomes=outcomes)
                     state.get('completion_errors', {}).pop(robot, None)
@@ -987,6 +1007,13 @@ class Manager:
                 await mop_sequence.restore(self, robot)
                 continue
             command_at = utcnow()
+            learning_profiles, learning_modes = {}, {}
+            try:
+                snapshot = self.telemetry(robot)
+                learning_profiles, learning_modes = room_learning.capture_profiles(
+                    self, robot, effective, batch, snapshot)
+            except Exception:
+                _LOGGER.exception('Unable to capture optional learning profile for %s', robot)
             resource_batch = {}
             if self.resources.enabled(robot):
                 resource_batch = deepcopy(batch)
@@ -1004,7 +1031,8 @@ class Manager:
                 status = 'sent'
             state = deepcopy(self.state)
             state['active'][robot].update(status=status, command_at=command_at,
-                                          dispatch_service='dreame_vacuum.vacuum_clean_segment')
+                                          dispatch_service='dreame_vacuum.vacuum_clean_segment',
+                                          learning_profiles=learning_profiles, learning_modes=learning_modes)
             if resource_batch:
                 for key in ('resource_observation','resource_profile','resource_detergent','resource_interrupted'):
                     if key in resource_batch:

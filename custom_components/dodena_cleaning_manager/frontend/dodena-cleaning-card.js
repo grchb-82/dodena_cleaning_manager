@@ -13,6 +13,11 @@ const TEXT = {
     empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzter Versuch fehlgeschlagen',
     vacuum: 'Saugen fällig', mop: 'Wischen fällig', anchor: 'Intervallbeginn',
     forecast: 'Frühester Start = mögliche Sammelprüfung, kein fest gebuchter Termin.',
+    learning: 'Lernphase', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
+    samples: 'Lernmessungen', lastSample: 'Letzte Lernmessung', minutes: 'Min.',
+    sweeping: 'Saugen', mopping: 'Wischen', sweeping_and_mopping: 'Saugen + Wischen', mopping_after_sweeping: 'Saugen, dann Wischen',
+    maintenance: 'Wartung', detergent: 'Reinigungsmittel', replace: 'Austausch erforderlich', check: 'Prüfen', unknownLevel: 'Unbekannt',
+    main_brush: 'Hauptbürste', side_brush: 'Seitenbürste', filter: 'Filter', dust_bag: 'Staubbeutel',
     hours: 'h', noDate: '–', earlier: 'Vor dem sichtbaren Zeitraum', later: 'Nach dem sichtbaren Zeitraum',
   },
   en: {
@@ -26,6 +31,11 @@ const TEXT = {
     empty: 'No rooms configured.', open: 'Open', failed: 'Last attempt failed',
     vacuum: 'Vacuum due', mop: 'Mop due', anchor: 'Interval start',
     forecast: 'Earliest start = possible batch check, not a booked start time.',
+    learning: 'Learning', learnedArea: 'Learned area', configuredArea: 'Configured area',
+    samples: 'Learning samples', lastSample: 'Last observation', minutes: 'min',
+    sweeping: 'Vacuuming', mopping: 'Mopping', sweeping_and_mopping: 'Vacuum + mop', mopping_after_sweeping: 'Vacuum then mop',
+    maintenance: 'Maintenance', detergent: 'Detergent', replace: 'Replacement required', check: 'Check', unknownLevel: 'Unknown',
+    main_brush: 'Main brush', side_brush: 'Side brush', filter: 'Filter', dust_bag: 'Dust bag',
     hours: 'h', noDate: '–', earlier: 'Before visible range', later: 'After visible range',
   },
 };
@@ -71,17 +81,18 @@ function readRows(hass, config) {
   const states = hass?.states || {};
   const sources = config.entity ? [[config.entity, states[config.entity]]] : Object.entries(states);
   let found = false;
-  const rows = [];
+  const rows = [], resources = [];
   for (const [id, state] of sources) {
     if (!id.startsWith('sensor.') || !state || ['unknown','unavailable'].includes(state.state)
         || state.attributes?.schema !== SCHEMA || !Array.isArray(state.attributes.rooms)) continue;
     found = true;
+    if (Array.isArray(state.attributes.resources)) resources.push(...state.attributes.resources.filter(r=>r && typeof r.robot==='string'));
     for (const room of state.attributes.rooms) {
       if (!room || typeof room.name !== 'string' || typeof room.id !== 'string') continue;
       rows.push({...room, source: id, rowId: `${id}:${room.id}`});
     }
   }
-  return {found, rows};
+  return {found, rows, resources};
 }
 
 const CSS = `
@@ -115,6 +126,9 @@ ha-card{padding:14px 12px;box-sizing:border-box;color:var(--primary-text-color);
 .times{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:10px;line-height:1.25;color:var(--secondary-text-color)}
 .details{grid-column:1/-1;padding:6px 8px 8px;border-top:1px dashed var(--divider-color);font-size:11px;color:var(--secondary-text-color);display:flex;flex-wrap:wrap;gap:4px 14px}
 .details span{overflow-wrap:anywhere}.legend{margin-top:12px}.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.maintenance-section{margin-top:10px;padding-top:8px;border-top:1px solid var(--divider-color)}
+.maintenance-title{font-size:12px;font-weight:600;margin:5px 0}.maintenance-section .status{margin:4px 0}
+.level-track{height:5px;background:var(--secondary-background-color,rgba(127,127,127,.15));border-radius:4px;overflow:hidden}.level{height:100%;background:var(--normal)}
 .note{font-size:10px;color:var(--secondary-text-color);line-height:1.4;margin-top:3px}
 @media(max-width:420px){ha-card{padding:10px 8px}.grid{--label-width:clamp(94px,34%,132px)}.tick{font-size:9px}.name{font-size:11px}.times{font-size:9px}.summary,.legend{gap:4px 8px}}
 `;
@@ -181,7 +195,9 @@ class DodenaCleaningCard extends HTMLElement {
     const config=this._config, hass=this._hass, now=Date.now();
     const locale=(hass.locale?.language || hass.language || 'en').startsWith('de')?'de':'en';
     const text=TEXT[locale], fmt=formatters(locale,hass.config?.time_zone);
-    const {found,rows}=readRows(hass,config);
+    const {found,rows,resources}=readRows(hass,config);
+    const measure=(value,unit)=>typeof value==='number' && Number.isFinite(value) && value>=0
+      ? `${value.toLocaleString(locale,{maximumFractionDigits:1})} ${unit}` : text.noDate;
     this._rowCount=rows.length;
     const root=this.shadowRoot;
     // All dynamic data is inserted as text, never interpreted as HTML.
@@ -229,6 +245,13 @@ class DodenaCleaningCard extends HTMLElement {
       button.setAttribute('aria-expanded',String(this._expanded.has(row.rowId)));
       add(button,'span','name',row.name);
       add(button,'span',`status ${t.kind==='overdue'?'overdue':row.activity?'active':''}`,statuses.join(' · '));
+      const learning=row.learning;
+      if (learning && typeof learning==='object') {
+        const values=[];
+        if(typeof learning.area==='number' && Number.isFinite(learning.area)) values.push(measure(learning.area,'m²'));
+        if(typeof learning.minutes==='number' && Number.isFinite(learning.minutes)) values.push(measure(learning.minutes,text.minutes));
+        add(button,'span','status learning',values.length?values.join(' · '):text.learning);
+      }
       button.addEventListener('click',()=>{
         if(this._expanded.has(row.rowId)) this._expanded.delete(row.rowId); else this._expanded.add(row.rowId);
         this.render();
@@ -256,6 +279,14 @@ class DodenaCleaningCard extends HTMLElement {
         for(const [label,value] of [['earliest',earliest],['anchor',anchor],['vacuum',time(row.vacuum_due)],['mop',time(row.mop_due)]]) {
           add(details,'span','',`${text[label]}: ${fmt(value)}`);
         }
+        if(learning && typeof learning==='object') {
+          add(details,'span','',`${text.learnedArea}: ${measure(learning.area,'m²')}`);
+          add(details,'span','',`${text.configuredArea}: ${measure(learning.configured_area,'m²')}`);
+          for(const mode of ['sweeping','mopping','sweeping_and_mopping','mopping_after_sweeping'])
+            add(details,'span','',`${text[mode]}: ${measure(learning.durations?.[mode],text.minutes)}`);
+          add(details,'span','',`${text.samples}: ${Number.isInteger(learning.samples)?learning.samples:0}`);
+          add(details,'span','',`${text.lastSample}: ${fmt(time(learning.last_sample))}`);
+        }
       }
     }
     const legend=add(card,'div','legend');
@@ -263,6 +294,23 @@ class DodenaCleaningCard extends HTMLElement {
       const item=add(legend,'span'); const swatch=add(item,'i'); swatch.style.backgroundColor=`var(${color})`; item.append(text[key]);
     }
     add(card,'div','note',text.forecast);
+    for(const resource of resources) {
+      const channels=resource.detergent_channels || {};
+      const replacement=resource.replacement || {};
+      const items=Object.entries(replacement).filter(([key,item])=>['main_brush','side_brush','filter','dust_bag'].includes(key) && item && (item.required || (Array.isArray(item.warnings) && item.warnings.length)));
+      if(!items.length && !Object.keys(channels).length) continue;
+      const section=add(card,'div','maintenance-section');
+      add(section,'div','maintenance-title',`${text.maintenance} · ${hass.states?.[resource.robot]?.attributes?.friendly_name || resource.robot}`);
+      for(const [key,item] of items) add(section,'div',`status ${item.required?'overdue':''}`,`${text[key]}: ${item.required?text.replace:text.check}`);
+      if(Object.keys(channels).length) add(section,'div','maintenance-title',text.detergent);
+      for(const key of ['detergent_a','detergent_b','detergent_c']) {
+        const item=channels[key]; if(!item || typeof item.name!=='string') continue;
+        const known=typeof item.percent==='number' && Number.isFinite(item.percent) && item.percent>=0 && item.percent<=100;
+        const label=`${item.name}: ${known?measure(item.percent,'%')+' · '+measure(item.remaining_ml,'ml'):text.unknownLevel}`;
+        add(section,'div','status',label);
+        if(known) { const track=add(section,'div','level-track'); const level=add(track,'div','level'); level.style.width=`${item.percent}%`; }
+      }
+    }
     root.replaceChildren(style,card);
     if(focusedId) for(const candidate of root.querySelectorAll('button.room')) {
       if(candidate.dataset.rowId===focusedId) {candidate.focus({preventScroll:true});break;}
