@@ -1,9 +1,10 @@
 {
   "domain": "dodena_cleaning_manager",
   "name": "DODENA Cleaning Manager",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "codeowners": ["@grchb-82"],
   "config_flow": true,
+  "dependencies": ["http"],
   "documentation": "https://github.com/grchb-82/dodena_cleaning_manager",
   "issue_tracker": "https://github.com/grchb-82/dodena_cleaning_manager/issues",
   "integration_type": "service",

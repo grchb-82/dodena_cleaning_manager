@@ -11,6 +11,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass, config):
+    from .frontend import register_card
+    await register_card(hass)
     async_setup_services(hass)
     return True
 

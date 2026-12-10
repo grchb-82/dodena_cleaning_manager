@@ -7,13 +7,13 @@ from .room_config import mappings
 from .diagnostic_messages import describe
 from . import room_timing
 from .queue_overview import QueueOverview, review_required
-from . import due_forecast
+from . import due_forecast, planning
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = entry.runtime_data
     entities = [QueueSensor(m), BatchSensor(m), CapabilitySensor(m), StartErrorSensor(m),
-                CompletionErrorSensor(m), ProfileWarningSensor(m),
+                CompletionErrorSensor(m), StationActivitySensor(m), PlanningSensor(m), ProfileWarningSensor(m),
                 RoomNamesSensor(m, False), RoomNamesSensor(m, True), RoomNamesSensor(m, True, review=True)]
     timestamps = [('last_request', 'Letzter Reinigungsauftrag'),
                   ('last_success', 'Letzte erfolgreiche Reinigung'),
@@ -63,6 +63,9 @@ class RoomResult(ManagerEntity, SensorEntity):
             return {'notification_threshold': threshold, 'threshold_reached': bool(threshold and self.native_value >= threshold)}
         result = deepcopy(self.room.get(self.field) or {})
         if result:
+            if self.field == 'last_failure':
+                result['historical'] = True
+                result['current_failure'] = bool(self.room.get('consecutive_failures', 0))
             language = getattr(getattr(self.manager.hass, 'config', None), 'language', 'en')
             result['message'] = describe(result, language)
         return result
@@ -279,3 +282,35 @@ class ProfileWarningSensor(DiagnosticSensor):
 
     def __init__(self, m):
         super().__init__(m, None, 'profile_warning', 'Profilhinweise')
+
+
+class PlanningSensor(ManagerEntity, SensorEntity):
+    """Live timeline snapshot; avoid recording large, changing forecasts."""
+    _attr_icon = 'mdi:chart-gantt'
+    _unrecorded_attributes = frozenset({'rooms'})
+
+    def __init__(self, m):
+        super().__init__(m, None, 'cleaning_plan', '')
+
+    @property
+    def native_value(self):
+        return len(self.manager.rooms)
+
+    @property
+    def extra_state_attributes(self):
+        return planning.snapshot(self.manager, datetime.now(timezone.utc))
+
+
+class StationActivitySensor(ManagerEntity, SensorEntity):
+    _attr_icon = 'mdi:water-sync'
+
+    def __init__(self, m):
+        super().__init__(m, None, 'completion_activity', '')
+
+    @property
+    def native_value(self):
+        return planning.STATION_WAIT if planning.station_waits(self.manager.state) else 'none'
+
+    @property
+    def extra_state_attributes(self):
+        return {'robots': planning.station_waits(self.manager.state)}

@@ -1,12 +1,13 @@
-# Commit title
+# Commit Title
 
-v0.1.17 – Priority Room Cleaning and Mop-Aware Ordering
+v0.1.18 – Compact Lovelace Cleaning Timeline
 
-# Commit description
+# Commit Description
 
-- Make explicit single-room cleaning bypass scheduling and retry restrictions.
-- Persist priority requests and safely interrupt active cleaning before dispatching the requested room.
-- Preserve positively confirmed room results and requeue interrupted work without increasing failure counts.
-- Group cleaning segments by assigned mop type and place designated toilets last within each group.
-- Verify and restore temporary Dreame map cleaning sequences using persistent restoration records.
-- Expose pending priority requests and interruption and mop-order diagnostics.
+- Classify final station activity separately from cleaning completion errors.
+- Add historical and current failure indicators to room failure attributes.
+- Publish a language-independent room planning sensor with cleaning dates, forecast dates and job status.
+- Add a responsive Lovelace Gantt timeline with continuous interval bars, overdue periods and a current-time marker.
+- Display priority requests, waiting rooms, active reservations and overdue intervals independently.
+- Add automatic planning sensor discovery, urgency sorting, configurable time ranges and expandable room details.
+- Provide the bundled card as a Home Assistant JavaScript module resource.

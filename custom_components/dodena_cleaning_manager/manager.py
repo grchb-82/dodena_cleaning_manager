@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
 from .const import DOMAIN
+from .planning import STATION_WAIT, station_wait
 from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
@@ -83,6 +84,11 @@ class Manager:
             if field in next_state:
                 next_state[field] = {key: value for key, value in next_state[field].items()
                                      if key in valid_robots}
+        # Remove legacy informational wait records from the error channel.
+        errors = next_state.get('completion_errors', {})
+        for robot, issue in list(errors.items()):
+            if issue.get('code') == STATION_WAIT:
+                errors.pop(robot)
         for batch in next_state['active'].values():
             settled = batch.get('settled', {})
             if (not isinstance(settled, dict) or not set(settled) <= set(batch['jobs'])
@@ -425,6 +431,10 @@ class Manager:
                     issue = state['completion_errors'][robot]
                     issue.update(recovered=True, original_code=review or 'completion_unconfirmed')
                     model.resolve(state, robot, batch['id'], [], at, outcomes=retry)
+                    continue
+                if station_wait(batch):
+                    # A final station activity is not a completion failure.
+                    # Keep real errors and all reservation/recovery safeguards.
                     continue
                 if (snapshot.get('state') in ('docked', 'idle') and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')

@@ -1,6 +1,32 @@
 # DODENA Cleaning Manager
 
-Version **0.1.17 – Priorisierte Sofortreinigung und Moppgruppen (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.18 – Kompakte Lovelace-Reinigungsplanung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## Lovelace-Reinigungsplanung (v0.1.18)
+
+Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
+
+1. Version 0.1.18 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.18`, Typ: **JavaScript-Modul**.
+3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
+
+```yaml
+type: custom:dodena-cleaning-card
+title: Reinigungsplanung
+past_hours: 72
+future_hours: 48
+sort: urgency
+```
+
+`past_hours` und `future_hours` steuern den sichtbaren Zeitraum (6–720 Stunden je Richtung). `sort: name` sortiert alphabetisch. Optional lässt sich mit `entity: sensor.<reinigungsplanung>` ein bestimmter Planungssensor auswählen; ohne diese Angabe werden alle verfügbaren DODENA-Planungssensoren automatisch erkannt. Die angezeigten Namen stammen aus der DODENA-Raumkonfiguration. Ein Klick auf einen Raum öffnet weitere Zeitinformationen, darunter separate Saug- und Wischtermine.
+
+- Grün: reguläres Intervall; Rot: vergangene Zeit nach der Fälligkeit. Die blaue Linie markiert Jetzt, der weiße/dunkle Punkt die letzte bestätigte Reinigung, Gelb die Fälligkeit, Orange die früheste mögliche Sammelprüfung. Markierungen außerhalb des sichtbaren Bereichs werden am Rand gestrichelt dargestellt.
+- Status und Intervall werden unabhängig angezeigt. Ein wartender Raum kann gleichzeitig überfällig sein. Ein aktiver Auftrag bezeichnet eine Reservierung, nicht zwingend eine physische Reinigung dieses Raums. Fehlende Zeitstempel werden nicht als erfolgreiche Reinigung interpretiert.
+- Die Prognose ist keine verbindliche Buchung; Roboterverfügbarkeit und Sammelregeln können einen Start verschieben. Bei getrennten Intervallen zeigt der Balken das zuerst fällige Intervall; nach einer Stornierung kann dessen Beginn vom letzten Reinigungstermin abweichen. Bei fehlender Historie ist ein aktiviertes Intervall sofort fällig, ohne erfundenen Zeitstempel.
+- Der Planungssensor veröffentlicht seine Live-Daten bei den regulären Statusaktualisierungen. Die umfangreichen Raumattribute werden nicht im Recorder aufgezeichnet. Die Jetzt-Linie und Überfälligkeit aktualisieren sich im Browser minütlich.
+- `waiting_for_terminal_idle` wird als normale **Abschlussaktivität** angezeigt. Die Abschlussbuchung wartet weiterhin auf die bestehende sichere Freigabe. Die Mopptrocknung ist kein eigener Abschlussfehler. Der Sensor **Letzter historischer Reinigungsfehler** enthält mit `historical` und `current_failure` eine explizite Kennzeichnung.
+
+Die Ressource wird über die offizielle HTTP-Static-Path-Schnittstelle bereitgestellt. Die Dashboard-Ressourcen werden nicht automatisch bearbeitet. Bei Aktualisierungen die Versionsangabe in der Ressourcen-URL ändern und den Browser neu laden. Falls die Karte nicht gefunden wird, zuerst den HA-Neustart, die Ressourcen-URL und den Planungssensor prüfen.
 
 ## Priorisierte Einzelraumreinigung und Moppgruppen
 
@@ -152,7 +178,7 @@ Fällige Räume werden auch außerhalb ihrer Fenster in die Warteliste aufgenomm
 | Sensor | Bedeutung |
 |---|---|
 | Letztes Reinigungsergebnis | `success` oder `failed`; unbekannt bis zum ersten bestätigten Ergebnis |
-| Letzter Reinigungsfehler | `blocked_by_door`, `blocked_by_obstacle`, `blocked`, `skipped`, `manual_not_confirmed` oder `not_completed`; bleibt nach Erfolg als historische Information erhalten |
+| Letzter historischer Reinigungsfehler | `blocked_by_door`, `blocked_by_obstacle`, `blocked`, `skipped`, `manual_not_confirmed` oder `not_completed`; bleibt nach Erfolg als historische Information erhalten |
 | Letzter fehlgeschlagener Versuch | Korrelierter Zeitpunkt des zuletzt festgestellten Fehlversuchs |
 | Aufeinanderfolgende Fehlversuche | Anzahl fehlgeschlagener Versuche seit der letzten bestätigten erfolgreichen Reinigung; Attribut `threshold_reached` für Automationen |
 | Frühester Wiederholungsversuch | Zeitstempel ab dem ein erneuter Start grundsätzlich möglich ist; bei keinem aktiven Fehlerintervall unbekannt |

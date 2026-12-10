@@ -324,6 +324,12 @@
       "last_mop": {
         "name": "Letztes bestätigtes Wischen"
       },
+      "cleaning_plan": {
+        "name": "Reinigungsplanung"
+      },
+      "completion_activity": {
+        "name": "Abschlussaktivität"
+      },
       "last_completion_error": {
         "name": "Letzter Abschlussfehler"
       },
@@ -334,7 +340,7 @@
         "name": "Letztes Reinigungsergebnis"
       },
       "last_failure": {
-        "name": "Letzter Reinigungsfehler"
+        "name": "Letzter historischer Reinigungsfehler"
       },
       "last_failed_attempt": {
         "name": "Letzter fehlgeschlagener Versuch"

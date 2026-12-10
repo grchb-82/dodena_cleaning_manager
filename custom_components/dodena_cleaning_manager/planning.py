@@ -1,0 +1,64 @@
+"""Read-only, language-independent timeline data for the Lovelace card."""
+from datetime import timedelta
+from . import due_forecast, model
+from .queue_overview import review_required
+
+SCHEMA = 'dodena_cleaning_plan_v1'
+STATION_WAIT = 'waiting_for_terminal_idle'
+
+
+def station_wait(batch):
+    """Only a positively classified normal wait, not an ambiguous reservation."""
+    evidence = batch.get('evidence') or {}
+    return (batch.get('status') == 'sent' and not evidence.get('invalid')
+            and not review_required(batch) and evidence.get('review') == STATION_WAIT)
+
+
+def station_waits(state):
+    return {robot: {'code': STATION_WAIT,
+                    'rooms': [key for key in batch['jobs'] if key not in batch.get('settled', {})]}
+            for robot, batch in state['active'].items()
+            if station_wait(batch) and robot not in state.get('interruptions', {})}
+
+
+def iso(value):
+    return value.isoformat() if value is not None else None
+
+
+def snapshot(manager, now):
+    state = manager.state
+    active = {}
+    for robot, batch in state['active'].items():
+        status = ('interrupting' if robot in state.get('interruptions', {}) else
+                  'review' if review_required(batch) else
+                  'station' if station_wait(batch) else 'active')
+        for key in batch['jobs']:
+            if key not in batch.get('settled', {}):
+                active[key] = status
+    rows = []
+    for key, config in manager.rooms.items():
+        room = state['rooms'][key]
+        f = due_forecast.forecast(manager, key, now)
+        tasks, due = due_forecast.dates(room, config)
+        # The interval may be anchored to a cancellation or a separate task.
+        # Do not present a cancellation or a different task as a cleaning event.
+        intervals = model.separate_intervals(config)
+        anchor = None
+        if due is not None:
+            task = next(task for task, date in tasks.items() if date == due)
+            hours = room['interval'] if task == 'general' else intervals[task]
+            anchor = due - timedelta(hours=hours)
+        rows.append({'id': key, 'name': config['name'],
+                     'last_cleaning': iso(model.room_timestamp(room.get('last_success'))),
+                     'last_vacuum': iso(model.room_timestamp(room.get('last_vacuum'))),
+                     'last_mop': iso(model.room_timestamp(room.get('last_mop'))),
+                     'interval_start': iso(anchor), 'due': iso(due),
+                     'earliest_start': iso(f['earliest_start']),
+                     'vacuum_due': iso(f['vacuum_due']), 'mop_due': iso(f['mop_due']),
+                     'interval_enabled': bool(tasks), 'due_unknown': f['immediately_due_unknown'],
+                     'paused': f['paused'], 'pending': f['pending'],
+                     'immediate': key in state.get('immediate_requests', {}),
+                     'activity': active.get(key), 'automatic_enabled': f['automatic_enabled'],
+                     'overdue_hours': f['overdue_hours'],
+                     'last_result': (room.get('last_result') or {}).get('result')})
+    return {'schema': SCHEMA, 'rooms': rows, 'timezone': getattr(manager.hass.config, 'time_zone', 'UTC')}
