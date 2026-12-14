@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 import logging
 from zoneinfo import ZoneInfo
-from . import resource_config as rc, resources, profiles, room_learning
+from . import resource_config as rc, resources, profiles, room_learning, completion
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -87,8 +87,6 @@ class ResourceRuntime:
             # Revalidate registry binding at observation time. No cached source
             # can authorize a write to a different device.
             try:
-                if robot not in self.manager.state['active'] and not self.enabled(robot):
-                    continue
                 snapshot = self.manager.telemetry(robot)
                 sources = dict(snapshot.get('learning_sources', {}))
                 if self.enabled(robot):
@@ -121,7 +119,7 @@ class ResourceRuntime:
             for key, room in selected.items():
                 learned = room_learning.summary(self.manager.state['rooms'][key], room, robot=robot,
                                                 map_id=room.get('map_id'), segment=room.get('segment'))
-                if learned['area'] is not None:
+                if learned['area'] is not None and learned['source'] != 'external_single_room_history':
                     room['area'] = learned['area']
             resources.begin_batch(batch, snapshot, selected)
         except Exception:
@@ -172,7 +170,7 @@ class ResourceRuntime:
                     count = snapshot.get('count')
                     if (type(count) is int and type(rec.get('observed_count')) is int and count != rec['observed_count']
                             or snapshot.get('state') in ('cleaning', 'returning', 'paused')
-                            or snapshot.get('wash_status') in ('washing', 'paused')):
+                            or snapshot.get('wash_status') in completion.WASH_ACTIVE):
                         resources.invalidate(rec)
                     if type(count) is int:
                         rec['observed_count'] = count

@@ -3,7 +3,7 @@
 Recovery is not completion evidence. Unknown rooms become retryable failures;
 settled outcomes are immutable. Never dispatch or attribute resource usage here.
 """
-from .completion import BUSY_FLAGS, aware_time
+from .completion import BUSY_FLAGS, aware_time, terminal_state
 
 MIN_AGE_SECONDS = 15 * 60
 DOCK_SECONDS = 120
@@ -11,7 +11,7 @@ MAX_OBSERVATION_GAP = 90
 
 
 def safely_docked(snapshot):
-    return (snapshot.get('state') == 'docked' and snapshot.get('docked') is True
+    return (terminal_state(snapshot) and snapshot.get('state') != 'idle' and snapshot.get('docked') is True
             and type(snapshot.get('map_id')) is int and snapshot['map_id'] > 0
             and type(snapshot.get('count')) is int and snapshot['count'] >= 0
             and isinstance(snapshot.get('history'), dict)

@@ -15,6 +15,10 @@ const TEXT = {
     forecast: 'Frühester Start = mögliche Sammelprüfung, kein fest gebuchter Termin.',
     learning: 'Lernphase', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
     samples: 'Lernmessungen', lastSample: 'Letzte Lernmessung', minutes: 'Min.',
+    learningIssue: 'Lernhinweis', unverified_completion: 'Abschluss nicht bestätigt',
+    missing_history: 'Passender Verlauf fehlt', unverified_history: 'Verlauf nicht eindeutig erfolgreich',
+    missing_area: 'Flächenwert fehlt', unattributed_batch: 'Sammelfläche nicht eindeutig aufteilbar',
+    missing_mapping_or_profile: 'Raumzuordnung oder Profil fehlt',
     sweeping: 'Saugen', mopping: 'Wischen', sweeping_and_mopping: 'Saugen + Wischen', mopping_after_sweeping: 'Saugen, dann Wischen',
     maintenance: 'Wartung', detergent: 'Reinigungsmittel', replace: 'Austausch erforderlich', check: 'Prüfen', unknownLevel: 'Unbekannt',
     main_brush: 'Hauptbürste', side_brush: 'Seitenbürste', filter: 'Filter', dust_bag: 'Staubbeutel',
@@ -33,6 +37,10 @@ const TEXT = {
     forecast: 'Earliest start = possible batch check, not a booked start time.',
     learning: 'Learning', learnedArea: 'Learned area', configuredArea: 'Configured area',
     samples: 'Learning samples', lastSample: 'Last observation', minutes: 'min',
+    learningIssue: 'Learning detail', unverified_completion: 'Completion not verified',
+    missing_history: 'Matching history missing', unverified_history: 'History not confirmed successful',
+    missing_area: 'Area measurement missing', unattributed_batch: 'Batch area cannot be attributed',
+    missing_mapping_or_profile: 'Room mapping or profile missing',
     sweeping: 'Vacuuming', mopping: 'Mopping', sweeping_and_mopping: 'Vacuum + mop', mopping_after_sweeping: 'Vacuum then mop',
     maintenance: 'Maintenance', detergent: 'Detergent', replace: 'Replacement required', check: 'Check', unknownLevel: 'Unknown',
     main_brush: 'Main brush', side_brush: 'Side brush', filter: 'Filter', dust_bag: 'Dust bag',
@@ -286,6 +294,8 @@ class DodenaCleaningCard extends HTMLElement {
             add(details,'span','',`${text[mode]}: ${measure(learning.durations?.[mode],text.minutes)}`);
           add(details,'span','',`${text.samples}: ${Number.isInteger(learning.samples)?learning.samples:0}`);
           add(details,'span','',`${text.lastSample}: ${fmt(time(learning.last_sample))}`);
+          if (typeof learning.issue === 'string' && Object.hasOwn(text, learning.issue))
+            add(details,'span','',`${text.learningIssue}: ${text[learning.issue]}`);
         }
       }
     }

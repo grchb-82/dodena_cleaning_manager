@@ -1,6 +1,7 @@
 """Compact HA diagnostics without maps, network details or NFC identifiers."""
 import math
 
+from . import room_config
 from .batch_recovery import BUSY_FLAGS
 from .completion import history_entries, segment_set
 
@@ -27,7 +28,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
         evidence = batch.get('evidence') or {}
         row = {'robot': index, 'telemetry': {key: scalar(snapshot.get(key)) for key in
                 ('state', 'map_id', 'count', 'task_status', 'error', 'wash_status',
-                 'empty_status', 'docked', *BUSY_FLAGS)},
+                 'empty_status', 'docked', 'current_segment', 'cleaned_area', 'cleaning_time',
+                 'cleaning_mode', 'customized_cleaning', *BUSY_FLAGS)},
                'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status')},
                'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
                'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
@@ -37,6 +39,11 @@ async def async_get_config_entry_diagnostics(hass, entry):
         for key in ('completed', 'skipped', 'observed_segments'):
             values = segment_set(evidence.get(key))
             row['evidence'][key] = sorted(values) if values is not None else None
+        row['learning_sources'] = sorted(snapshot.get('learning_sources', {}))
+        row['learning_issues'] = [scalar(room.get('room_learning_issue'))
+                                  for key, room in manager.state['rooms'].items()
+                                  if room.get('room_learning_issue') and key in manager.rooms
+                                  and any(item['vacuum'] == robot for item in room_config.mappings(manager.rooms[key]))]
         marker = batch.get('recovery_dock') or {}
         row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count')}
         issue = manager.state.get('completion_errors', {}).get(robot, {})

@@ -2,6 +2,11 @@
 from homeassistant.helpers import entity_registry as er
 from ..resource_config import MATERIALS
 from ..completion import BUSY_FLAGS
+from ..model import MODE_TASKS
+
+
+def state_key(value):
+    return value.strip().lower().replace(' ', '_') if isinstance(value, str) else value
 
 
 class DreameAdapter:
@@ -91,6 +96,7 @@ class DreameAdapter:
         fields = {'cleaning_count': 'count', 'cleaning_history': 'history',
                   'task_status': 'task_status', 'error': 'error', 'battery_level': 'battery',
                   'cleaned_area': 'cleaned_area', 'cleaning_time': 'cleaning_time',
+                  'current_room': 'current_segment',
                   'self_clean_frequency': 'wash_frequency', 'self_clean_area': 'wash_area',
                   'self_clean_time': 'wash_time', 'clean_water_tank_status': 'clean_water',
                   'dirty_water_tank_status': 'dirty_water', 'detergent_status': 'detergent',
@@ -103,7 +109,9 @@ class DreameAdapter:
         resource_fields |= {'self_wash_base_status','auto_empty_status','dust_bag_status','low_water_warning',
                             'clean_water_tank_status','dirty_water_tank_status','detergent_status'}
         resource_switches = {'mopping_with_detergent','mop_washing_with_detergent'}
-        learning_fields = {'cleaned_area','cleaning_time','self_wash_base_status','auto_empty_status'}
+        learning_fields = {'cleaned_area', 'cleaning_time', 'current_room', 'cleaning_count',
+                           'cleaning_history', 'task_status', 'error', 'cleaning_mode',
+                           'customized_cleaning', 'self_wash_base_status', 'auto_empty_status'}
         matches = {key: [] for key in fields}
         for candidate in entries:
             if (candidate.platform != 'dreame_vacuum' or getattr(candidate, 'disabled_by', None) is not None
@@ -118,7 +126,8 @@ class DreameAdapter:
             # suffix wins to avoid ambiguous global fields.
             suffix = candidate.entity_id.split('.', 1)[1]
             unique = str(getattr(candidate, 'unique_id', ''))
-            if '_room_' in suffix or '_room_' in unique or (translation and 'room_' in translation):
+            if (translation != 'current_room' and not suffix.endswith('_current_room')
+                    and ('_room_' in suffix or '_room_' in unique or (translation and 'room_' in translation))):
                 continue
             keys = [k for k in fields if translation == k or (not translation and suffix.endswith('_' + k))]
             if not translation:
@@ -130,7 +139,8 @@ class DreameAdapter:
                                                      'error', 'battery_level')]
             keys = [k for k in keys if (k not in resource_fields or domain == 'sensor')
                     and (k not in resource_switches or domain == 'switch')
-                    and (k not in learning_fields or domain == 'sensor')]
+                    and (k not in learning_fields or k in ('cleaning_mode', 'customized_cleaning') or domain == 'sensor')]
+            keys = [k for k in keys if k != 'customized_cleaning' or domain == 'switch']
             if keys:
                 key = max(keys, key=len)
                 matches[key].append(candidate.entity_id)
@@ -145,7 +155,12 @@ class DreameAdapter:
             value = self.hass.states.get(candidates[0])
             if value is None or value.state in ('unknown', 'unavailable'):
                 continue
-            if key == 'cleaning_history':
+            if key == 'current_room':
+                room_id = value.attributes.get('room_id')
+                if type(room_id) is int and 1 <= room_id <= 255:
+                    existing = snapshot.get('current_segment')
+                    snapshot['current_segment'] = room_id if existing in (None, room_id) else None
+            elif key == 'cleaning_history':
                 snapshot[fields[key]] = dict(value.attributes)
                 # HA records when the history sensor received its new start
                 # timestamp. It is an observation of completion, not the
@@ -167,4 +182,33 @@ class DreameAdapter:
                     snapshot[fields[key] + '_range'] = {field: value.attributes[field]
                         for field in ('min', 'max', 'step')
                         if type(value.attributes.get(field)) in (int, float)}
+        # Registry entities take precedence. Vendor vacuum attributes are an
+        # independent local source, but never override an ambiguous registry match.
+        for source in ('cleaned_area', 'cleaning_time', 'cleaning_count', 'task_status',
+                       'error', 'cleaning_mode', 'customized_cleaning', 'self_wash_base_status',
+                       'auto_empty_status', 'clean_water_tank_status', 'dirty_water_tank_status',
+                       'low_water_warning'):
+            target = fields[source]
+            if target not in snapshot and len(matches[source]) <= 1:
+                value = attrs.get(source)
+                if value is not None:
+                    if source == 'cleaning_count' and type(value) is not int:
+                        continue
+                    snapshot[target] = value
+        for key in ('task_status', 'error', 'wash_status', 'empty_status', 'clean_water',
+                    'dirty_water', 'low_water_warning', 'cleaning_mode', 'customized_cleaning'):
+            if key in snapshot:
+                snapshot[key] = state_key(snapshot[key])
+        if not isinstance(snapshot.get('cleaning_mode'), str) or snapshot['cleaning_mode'] not in MODE_TASKS:
+            snapshot.pop('cleaning_mode', None)
+        # Some devices expose drying/washing only on the vacuum entity.
+        if 'wash_status' not in snapshot and len(matches['self_wash_base_status']) <= 1:
+            if attrs.get('washing_paused') is True:
+                snapshot['wash_status'] = 'paused'
+            elif attrs.get('washing') is True:
+                snapshot['wash_status'] = 'washing'
+            elif attrs.get('drying') is True and attrs.get('washing') is False:
+                snapshot['wash_status'] = 'drying'
+            elif all(attrs.get(key) is False for key in ('washing', 'washing_paused', 'drying')):
+                snapshot['wash_status'] = 'idle'
         return snapshot

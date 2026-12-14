@@ -30,11 +30,12 @@ def observations(room, config):
     for item in raw[-MAX_PROFILES * MAX_SAMPLES:]:
         if (isinstance(item, dict) and isinstance(item.get('binding'), list)
                 and mapped(config, item['binding']) and isinstance(item.get('mode'), str)
-                and item['mode'] in model.MODE_TASKS
+                and item['mode'] in (*model.MODE_TASKS, 'inherit')
                 and isinstance(item.get('profile'), list) and len(item['profile']) == len(profiles.DEFAULTS)
                 and isinstance(item.get('batch'), str) and model.room_timestamp(item.get('at'))
                 and type(item.get('area')) in (int, float) and measure(item['area'], 'm²') is not None
-                and type(item.get('minutes')) in (int, float) and measure(item['minutes'], 'min') is not None):
+                and (item.get('minutes') is None or
+                     type(item['minutes']) in (int, float) and measure(item['minutes'], 'min') is not None)):
             result.append(item)
     return result
 
@@ -44,45 +45,57 @@ def record(state, configs, robot, batch, snapshot, successful, now):
     command = model.room_timestamp(batch.get('command_at'))
     if (set(successful) != set(batch['jobs'])
             or not completion.recorded_segment_command(batch) or not ev.get('matched')
-            or ev.get('invalid') or ev.get('recovered') or batch.get('learning_interrupted')
+            or ev.get('invalid')
             or command is None or snapshot.get('map_id') != ev['map_id']
             or snapshot.get('count') != ev['count'] + 1):
-        return
+        return 'unverified_completion'
     rows = [r for r in completion.history_entries(snapshot)
             if r['timestamp'] > ev['history_at'] and math.floor(command.timestamp()) <= r['timestamp'] <= now.timestamp()]
     if len(rows) != 1:
-        return
+        return 'missing_history'
     row = rows[0]
-    if (row.get('status') != 'Room cleaning' or row.get('completed') is not True
+    if (not completion.room_history(row) or row.get('completed') is not True
             or row.get('interrupt_reason') or row.get('blocked_rooms')
             or snapshot.get('error') != 'no_error'):
-        return
+        return 'unverified_history'
     area, minutes = measure(row.get('cleaned_area'), 'm²'), measure(row.get('cleaning_time'), 'min')
-    if area is None or minutes is None:
-        return
+    if area is None:
+        return 'missing_area'
     values, source = attributed_measures(batch, area, minutes)
+    if not values:
+        return 'unattributed_batch'
+    saved = False
     for key, (room_area, room_minutes) in values.items():
         job = batch['jobs'][key]
         mode = batch.get('learning_modes', {}).get(key, job.get('executed_mode'))
-        if key not in configs or not isinstance(mode, str) or mode not in model.MODE_TASKS:
+        if key not in configs:
             continue
+        if not isinstance(mode, str) or mode not in model.MODE_TASKS:
+            mode = 'inherit'  # area remains useful; no mode-specific duration inferred
         binding = identity(robot, ev['map_id'], job['segment'])
         if not mapped(configs[key], binding):
             continue
         profile = batch.get('learning_profiles', {}).get(key)
         if not isinstance(profile, list) or len(profile) != len(profiles.DEFAULTS):
             continue
-        room = state['rooms'][key]
-        data = observations(room, configs[key])
-        if any(item['batch'] == batch['id'] for item in data):
-            continue
-        group = [item for item in data if (item['binding'], item['mode'], item['profile']) == (binding, mode, profile)]
-        # A bounded recent median resists single unusual runs; no guessed area split.
-        data = [item for item in data if item not in group[:-MAX_SAMPLES+1]]
-        data.append({'binding': binding, 'mode': mode, 'profile': profile,
-                     'area': room_area, 'minutes': room_minutes, 'batch': batch['id'],
-                     'at': now.isoformat(), 'source': source})
-        room['room_learning'] = data[-MAX_PROFILES * MAX_SAMPLES:]
+        save_sample(state['rooms'][key], configs[key], binding, mode, profile,
+                    room_area, room_minutes, batch['id'], now, source, row['timestamp'])
+        saved = True
+    return None if saved else 'missing_mapping_or_profile'
+
+
+def save_sample(room, config, binding, mode, profile, area, minutes, batch_id, now, source, history_at):
+    data = observations(room, config)
+    if any(item['batch'] == batch_id or (item['binding'] == binding and item.get('history_at') == history_at)
+           for item in data):
+        return
+    group = [item for item in data if (item['binding'], item['mode'], item['profile']) == (binding, mode, profile)]
+    data = [item for item in data if item not in group[:-MAX_SAMPLES+1]]
+    data.append({'binding': binding, 'mode': mode, 'profile': profile,
+                 'area': area, 'minutes': minutes, 'batch': batch_id, 'at': now.isoformat(),
+                 'source': source, 'history_at': history_at})
+    room['room_learning'] = data[-MAX_PROFILES * MAX_SAMPLES:]
+    room.pop('room_learning_issue', None)
 
 
 def summary(room, config, *, robot=None, map_id=None, segment=None):
@@ -91,13 +104,20 @@ def summary(room, config, *, robot=None, map_id=None, segment=None):
         robot, map_id, segment = config.get('vacuum'), config.get('map_id'), config.get('segment')
     data = [item for item in data if item['binding'] == identity(robot, map_id, segment)]
     desired = list(profiles.profile(config).values())
-    current = [item for item in data if item['profile'] == desired]
-    # Area is taken from the most recent matching profile, not from multi-pass
-    # or alternative robot observations with a different configured profile.
-    area_data = current or [item for item in data if item['profile'][1:] == desired[1:]]
+    managed = [item for item in data if item.get('source') != 'external_single_room_history']
+    current = [item for item in managed if item['profile'] == desired]
+    # Keep the binding and configured pass count. Prefer matching profiles.
+    area_data = current or [item for item in managed if item['profile'][1:] == desired[1:]]
+    # Area is independent of suction/wetness/route, but not repeated passes.
+    if not area_data:
+        area_data = [item for item in data if item['profile'][3] == desired[3]
+                     and item.get('source') != 'external_single_room_history']
+    if not area_data and desired[3] == 0:
+        area_data = [item for item in data if item.get('source') == 'external_single_room_history']
     durations = {}
     for mode in model.MODE_TASKS:
-        group = [item for item in data if item['mode'] == mode and item['profile'][1:] == desired[1:]]
+        group = [item for item in data if item['mode'] == mode and item['profile'][1:] == desired[1:]
+                 and item.get('minutes') is not None]
         if group:
             durations[mode] = round(median(item['minutes'] for item in group), 1)
     mode = desired[0]
@@ -108,7 +128,8 @@ def summary(room, config, *, robot=None, map_id=None, segment=None):
             'minutes': durations.get(mode), 'durations': durations,
             'samples': len(area_data), 'last_sample': area_data[-1]['at'] if area_data else None,
             'configured_area': config.get('area') or None,
-            'source': area_data[-1].get('source') if area_data else None}
+            'source': area_data[-1].get('source') if area_data else None,
+            'issue': room.get('room_learning_issue') if isinstance(room.get('room_learning_issue'), str) else None}
 
 
 def profile_values(config, job):
@@ -123,7 +144,7 @@ def observe_phase(batch, snapshot, now):
     if ev.get('invalid') or snapshot.get('map_id') != ev.get('map_id') or snapshot.get('state') in ('unknown', 'unavailable', None):
         batch['learning_interrupted'] = True
         return
-    if snapshot.get('wash_status') in ('washing', 'paused'):
+    if snapshot.get('wash_status') in completion.WASH_ACTIVE:
         phase = 'wash'
     elif snapshot.get('empty_status') == 'active':
         phase = 'empty'
@@ -164,7 +185,7 @@ def capture_profiles(manager, robot, effective, batch, snapshot):
     for key, job in batch['jobs'].items():
         values[key] = profile_values(effective[key], job)
         mode = job.get('executed_mode')
-        if mode not in model.MODE_TASKS:
+        if not isinstance(mode, str) or mode not in model.MODE_TASKS:
             try:
                 if manager.room_profiles.customized(robot):
                     mode = manager.room_profiles.current_mode(robot, job['segment'])
@@ -175,6 +196,18 @@ def capture_profiles(manager, robot, effective, batch, snapshot):
         if isinstance(mode, str) and mode in model.MODE_TASKS:
             modes[key] = mode
     return values, modes
+
+
+def refresh_modes(manager, robot, batch, snapshot):
+    modes = batch.setdefault('learning_modes', {})
+    for key, job in batch['jobs'].items():
+        if key in modes:
+            continue
+        mode = (manager.room_profiles.current_mode(robot, job['segment'])
+                if manager.room_profiles.customized(robot) else
+                snapshot.get('cleaning_mode') if snapshot.get('customized_cleaning') in ('off', False) else None)
+        if isinstance(mode, str) and mode in model.MODE_TASKS:
+            modes[key] = mode
 
 
 def counter(value):
@@ -202,12 +235,11 @@ def observe_counters(batch, snapshot, now):
         return
     if batch.get('status') != 'sent':
         return
-    if (snapshot.get('state') in ('docked', 'idle') and snapshot.get('count') == ev['count']+1
-            and snapshot.get('task_status') == 'completed'):
+    if completion.terminal_state(snapshot) and snapshot.get('count') == ev['count']+1:
         return  # terminal counters may reset; history must match the last observation
     segments = {job['segment']: key for key, job in batch['jobs'].items()}
     active = (snapshot.get('state') == 'cleaning' and snapshot.get('docked') is not True
-              and snapshot.get('wash_status') not in ('washing', 'paused')
+              and snapshot.get('wash_status') not in completion.WASH_ACTIVE
               and snapshot.get('empty_status') != 'active')
     segment = snapshot.get('current_segment')
     key = segments.get(segment) if active and type(segment) is int else None
@@ -249,6 +281,8 @@ def observe_counters(batch, snapshot, now):
 def attributed_measures(batch, area, minutes):
     if len(batch['jobs']) == 1:
         return {next(iter(batch['jobs'])): [area, minutes]}, 'single_room_history'
+    if batch.get('learning_interrupted') or batch.get('evidence', {}).get('recovered') or minutes is None:
+        return {}, None
     tracking = batch.get('learning_counters') or {}
     totals = tracking.get('deltas', {})
     if (tracking.get('invalid', True) or set(totals) != set(batch['jobs'])

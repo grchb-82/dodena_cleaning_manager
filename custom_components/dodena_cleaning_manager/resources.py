@@ -8,7 +8,7 @@ from copy import deepcopy
 import math
 import re
 from zoneinfo import ZoneInfo
-from . import completion, model, resource_config as rc, detergents
+from . import completion, model, resource_config as rc, detergents, room_learning
 
 from .resource_cycles import MAX_SAMPLES, number, new_cycle, rate, cycle_fraction
 DEBOUNCE = timedelta(seconds=30)
@@ -220,13 +220,13 @@ def observe_batch(batch, snapshot):
     if initial is not None and list(initial) != [snapshot.get('mopping_with_detergent'), snapshot.get('mop_washing_with_detergent')]:
         batch['resource_detergent_changed'] = True
     tracking = batch.setdefault('resource_observation', {'wash':None,'empty':None,'washes':0,'emptyings':0,'complete':False})
-    for field, current, running, paused in (
-            ('wash', snapshot.get('wash_status'), 'washing', 'paused'),
-            ('empty', snapshot.get('empty_status'), 'active', None)):
+    for field, current, running in (
+            ('wash', snapshot.get('wash_status'), completion.WASH_ACTIVE),
+            ('empty', snapshot.get('empty_status'), ('active',))):
         old = tracking[field]
-        if current is None and field == 'wash':
+        if field == 'wash' and current not in (*running, 'idle', 'drying'):
             tracking['complete'] = False
-        elif current == running and old not in (None, running, paused):
+        elif current in running and old is not None and old not in running:
             tracking['washes' if field == 'wash' else 'emptyings'] += 1
         tracking[field] = current
 
@@ -282,7 +282,7 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
         invalidate(record)
         return
     rows = [r for r in completion.history_entries(snapshot) if r['timestamp'] > ev['history_at'] and r['timestamp'] >= math.floor(command.timestamp())]
-    if len(rows) != 1 or rows[0].get('status') != 'Room cleaning' or snapshot.get('count') != ev['count']+1:
+    if len(rows) != 1 or not completion.room_history(rows[0]) or snapshot.get('count') != ev['count']+1:
         invalidate(record)
         return
     row = rows[0]
@@ -290,10 +290,22 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
     if area is None or row['timestamp'] > now.timestamp():
         invalidate(record)
         return
+    previous = record.get('last_job') or {}
+    if previous.get('batch_id') == batch['id'] or previous.get('history_at') == row['timestamp']:
+        return
+    # Current reconciled per-room measurements beat missing/stale area weights.
+    if set(successful) == set(batch['jobs']):
+        shares, _ = room_learning.attributed_measures(batch, area, room_learning.measure(row.get('cleaning_time'), 'min'))
+        if shares:
+            batch = deepcopy(batch)
+            for key, values in shares.items():
+                batch.setdefault('resource_profile', {}).setdefault(key, {})['area'] = values[0]
     tracking = batch.get('resource_observation',{})
     washes, emptyings = tracking.get('washes',0), tracking.get('emptyings',0)
     vacuum, mop, factor = split_area(batch, area, successful)
-    complete = bool(tracking.get('complete')) and not batch.get('resource_interrupted') and vacuum is not None and factor is not None
+    complete = (bool(tracking.get('complete')) and not batch.get('resource_interrupted')
+                and row.get('completed') is True and not row.get('interrupt_reason')
+                and set(successful) == set(batch['jobs']) and vacuum is not None and factor is not None)
     delta = {'jobs':1,'area':area,'vacuum_area':vacuum or 0,'mop_area':mop or 0,
              'washes':washes,'emptyings':emptyings,'unclassified_jobs':int(vacuum is None),
              'incomplete_observations':int(not complete),'fresh_estimated_l':0.0,'fresh_estimated_jobs':0}
@@ -328,7 +340,10 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
                     cycle['work'] += work
     bag=record['cycles']['dust_bag']
     if bag['at'] and bag['valid'] and vacuum is not None and not batch.get('resource_interrupted'):
-        bag['work'] += vacuum
+        if row.get('completed') is True and not row.get('interrupt_reason') and set(successful) == set(batch['jobs']):
+            bag['work'] += vacuum
+        else:
+            bag['valid'] = False
     for k,v in delta.items():
         record['totals'][k] += v
     day = datetime.fromtimestamp(row['timestamp'], timezone.utc).astimezone(zone).date().isoformat()
@@ -360,7 +375,13 @@ def estimate(record, cfg, key, now):
         if seconds is not None and 0 <= seconds <= 365*86400:
             future = now+timedelta(seconds=seconds)
     used = round(cap*fraction,3) if fraction is not None and cap and key!='dust_bag' else None
+    learning_status = ('capacity_not_configured' if not cap else
+                       'refill_confirmation_required' if not cycle['at'] else
+                       'cycle_interrupted' if not cycle['valid'] else
+                       'awaiting_refill_confirmation' if cycle['terminal_work'] is not None and not cycle['samples'] else
+                       'awaiting_full_cycle' if not cycle['samples'] else 'calibrated')
     return {'percent':percent,'litres':litres,'used':used,'forecast':future,'samples':len(cycle['samples']),
+            'learning_status': learning_status,
             'source':'estimated','status':status,'valid_cycle':cycle['valid'], 'at':cycle['at'],
             'work':cycle['work'],'rate':rate(cycle,cap)}
 

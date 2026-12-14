@@ -14,6 +14,7 @@ from . import model, optimizer, room_config, capabilities, completion, profiles,
 from .const import DOMAIN
 from .planning import STATION_WAIT, station_wait
 from . import room_learning
+from .external_learning import ExternalLearning
 from .resource_runtime import ResourceRuntime
 from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
@@ -43,6 +44,7 @@ class Manager:
         self.closing = False
         self.configuration_pending = False
         self.resources = ResourceRuntime(self)
+        self.external_learning = ExternalLearning()
 
     async def load(self):
         loaded = await self.store.async_load()
@@ -139,11 +141,11 @@ class Manager:
 
     async def robot_changed(self, event):
         robot = event.data.get('entity_id')
-        if robot in self.state['active'] or robot in immediate.reserved_robots(self.state) or self.resources.enabled(robot):
+        if robot in self.assigned_robots():
             await self.monitor(dt_util.utcnow(), only_robot=robot)
 
     async def task_event(self, event):
-        """Persist positively matched completion events before reconciling history."""
+        """Persist exact start and completion events before reconciling history."""
         robot = event.data.get('entity_id')
         if not isinstance(robot, str) or robot not in self.assigned_robots():
             return
@@ -157,7 +159,10 @@ class Manager:
             fired = getattr(event, 'time_fired', None)
             if fired is None:
                 return
-            if completion.record_completion_event(batch, self.telemetry(robot), event.data, fired.isoformat()):
+            snapshot = self.telemetry(robot)
+            recorder = (completion.record_start_event if event.data.get('completed') is False
+                        else completion.record_completion_event)
+            if recorder(batch, snapshot, event.data, fired.isoformat()):
                 await self.commit(state)
         await self.monitor(dt_util.utcnow(), only_robot=robot)
 
@@ -384,6 +389,7 @@ class Manager:
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
                 return
+            now = dt_util.utcnow()  # refresh after lock; history may have arrived while waiting
             state = deepcopy(self.state)
             for robot in list(immediate.interruptions(state)):
                 if only_robot is None or robot == only_robot:
@@ -399,8 +405,12 @@ class Manager:
                 was_invalid = evidence.get('invalid', False)
                 snapshot = self.telemetry(robot)
                 self.resources.observe(batch, robot, snapshot)
-                successful = completion.evaluate(batch, snapshot, utcnow())
+                successful = completion.evaluate(batch, snapshot, now.isoformat())
                 try:
+                    if (evidence.get('matched') and snapshot.get('state') == 'cleaning'
+                            and completion.segment_set(snapshot.get('active_segments')) ==
+                            {job['segment'] for job in batch['jobs'].values()}):
+                        room_learning.refresh_modes(self, robot, batch, snapshot)
                     room_learning.observe_phase(batch, snapshot, now)
                     room_learning.observe_counters(batch, snapshot, now)
                 except Exception:
@@ -423,7 +433,12 @@ class Manager:
                             if outcome['result'] == 'failed':
                                 outcome['code'] = 'not_completed'
                     try:
-                        room_learning.record(state, self.rooms, robot, batch, snapshot, successful, now)
+                        issue = room_learning.record(state, self.rooms, robot, batch, snapshot, successful, now)
+                        if issue:
+                            for key in successful:
+                                state['rooms'][key]['room_learning_issue'] = issue
+                        for key in set(batch['jobs']) - set(successful):
+                            state['rooms'][key]['room_learning_issue'] = 'unverified_completion'
                         phase = room_learning.phase_summary(batch)
                         if phase is not None:
                             state.setdefault('last_observed_phases', {})[robot] = phase
@@ -446,6 +461,8 @@ class Manager:
                 at = utcnow()
                 if batch_recovery.observe(batch, snapshot, at):
                     retry = batch_recovery.retry_outcomes(batch, at)
+                    for key in retry:
+                        state['rooms'][key]['room_learning_issue'] = 'unverified_completion'
                     self.resources.invalidate(state, robot)
                     self.record_completion_error(state, robot, 'completion_unconfirmed', batch)
                     issue = state['completion_errors'][robot]
@@ -456,7 +473,7 @@ class Manager:
                     # A final station activity is not a completion failure.
                     # Keep real errors and all reservation/recovery safeguards.
                     continue
-                if (snapshot.get('state') in ('docked', 'idle') and
+                if (completion.terminal_state(snapshot) and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
                     code = review or 'dispatch_uncertain'
@@ -469,6 +486,18 @@ class Manager:
                                 and any(item['vacuum'] == robot for item in room_config.mappings(self.rooms[key]))
                                 for key, room in state['rooms'].items() if key in self.rooms)):
                         state['completion_errors'][robot]['blocked_queue'] = True
+            for robot in self.assigned_robots():
+                if only_robot is not None and robot != only_robot:
+                    continue
+                if (robot in self.state['active'] or robot in state['active']
+                        or robot in immediate.reserved_robots(state)):
+                    self.external_learning.forget(robot)
+                    continue
+                try:
+                    self.external_learning.observe(state, self.rooms, robot, self.telemetry(robot), now)
+                except Exception:
+                    self.external_learning.forget(robot)
+                    _LOGGER.exception('Unable to observe external room learning for %s', robot)
             self.resources.poll(state, now, only_robot)
             if state != self.state:
                 previous = self.state
@@ -1006,6 +1035,7 @@ class Manager:
                 await self.commit(state)
                 await mop_sequence.restore(self, robot)
                 continue
+            self.external_learning.forget(robot)
             command_at = utcnow()
             learning_profiles, learning_modes = {}, {}
             try:

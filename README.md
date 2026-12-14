@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.19 – Adaptives Ressourcenlernen und Wartung (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.20 – Korrekturen für Reinigungsabschluss und Ressourcenlernen (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.19 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.19`, Typ: **JavaScript-Modul**.
+1. Version 0.1.20 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.20`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -28,11 +28,15 @@ sort: urgency
 
 Die Ressource wird über die offizielle HTTP-Static-Path-Schnittstelle bereitgestellt. Die Dashboard-Ressourcen werden nicht automatisch bearbeitet. Bei Aktualisierungen die Versionsangabe in der Ressourcen-URL ändern und den Browser neu laden. Falls die Karte nicht gefunden wird, zuerst den HA-Neustart, die Ressourcen-URL und den Planungssensor prüfen.
 
-## Raumlernen und Ressourcen (v0.1.19)
+## Raumlernen und Ressourcen (v0.1.20)
 
 Unter dem Raumstatus der Cleaning-Plan-Karte erscheinen die gelernte Reinigungsfläche und die geschätzte Reinigungsdauer. Beim Aufklappen stehen die hinterlegte Fläche, getrennte Dauern nach Reinigungsmodus, Stichprobenzahl und letzter Lernzeitpunkt. Solange keine geeignete Stichprobe vorliegt, erscheint „Lernphase“. Die hinterlegte Fläche wird nicht überschrieben.
 
-Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können gelernt werden; Sammelaufträge benötigen zusätzlich eindeutig beobachtete, mit der Historie übereinstimmende Flächen- und Zeitzähler je Segment. Bei unklaren Raumwechseln, fehlenden Zählern, Neustarts oder unbestätigten Abschlüssen werden keine Raumwerte erfunden. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
+Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können auch dann eine Flächenmessung liefern, wenn die Reinigungsdauer oder der übernommene Modus nicht verfügbar ist. Die Dauer wird nur bei passendem Modus und Profil angezeigt. Sammelaufträge benötigen eindeutig beobachtete, mit der Historie übereinstimmende Flächen- und Zeitzähler je Segment. Bei unklaren Raumwechseln, fehlenden Zählern oder unbestätigten Abschlüssen werden keine Raumwerte erfunden. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
+
+Exakte Dreame-Auftragsereignisse, frischer Reinigungsverlauf und Reinigungszähler werden gemeinsam ausgewertet. Aktives Waschen und Wasser-Nachfüllen an der Station sind keine Abschlussphasen. Bestätigtes Trocknen an der angedockten Station blockiert den Abschluss nicht. Die Raumdetails zeigen bei verworfenen Beobachtungen einen Lernhinweis.
+
+Bei außerhalb von DODENA gestarteten Einzelraumreinigungen kann die Reinigungsfläche passiv gelernt werden, wenn Start, Raum, Karte und erfolgreicher Verlauf vollständig beobachtet und eindeutig zugeordnet werden. Externe Messungen werden als eigene Quelle gespeichert, nur bei übernommenen Wiederholungen als Ersatzfläche angezeigt und nicht als Zeit- oder Wasserverbrauchskalibrierung verwendet. Sie ändern weder Reinigungsintervalle noch die DODENA-Warteliste. Ein Neustart unterbricht die passive Beobachtung.
 
 ### Drei Reinigungsmittel
 
@@ -93,7 +97,7 @@ Unter **Konfigurieren → Ressourcen und Wartung je Roboter** den Roboter auswä
 
 - Nutzbare Frischwasser-, Schmutzwasser- und Reinigungsmittelkapazität in Litern eingeben. 0 bedeutet unbekannt. Für einen Matrix10 Ultra können 5,5 l und 4 l nominale Startwerte sein; das tatsächlich nutzbare Volumen bis zur Warnung kann kleiner sein.
 - Erstmalig die vollständige Frischwasserbefüllung bzw. Schmutzwasserentleerung bestätigen. Dasselbe gilt für neue Beutel und vollständig aufgefülltes Reinigungsmittel. Vorher ist der aktuelle Bestand unbekannt. Vor dem ersten geeigneten vollständigen Lernzyklus sind auch Verbrauchsprognosen unbekannt.
-- Wasserlernen verwendet gewichtete Wischfläche und beobachtete Moppwäschen; der konfigurierbare Moppwaschfaktor ist eine Arbeitslastgewichtung, keine Literangabe. Die Wischfeuchtigkeit beeinflusst die Gewichtung (16 = neutral). Gemischte Aufträge benötigen belastbare Raumflächengewichte und bestätigte Raumergebnisse. Ohne eindeutige Aufteilung erfolgt keine Verbrauchskalibrierung.
+- Wasserlernen verwendet gewichtete Wischfläche und beobachtete Moppwäschen; der konfigurierbare Moppwaschfaktor ist eine Arbeitslastgewichtung, keine Literangabe. Die Stationsphase `clean_add_water` zählt zur laufenden Moppwäsche. Der Zustand `learning_status` in den Ressourcen-Sensorattributen unterscheidet fehlende Tankkapazität, fehlende Befüllungsbestätigung, unvollständigen Lernzyklus, unterbrochene Beobachtung und abgeschlossene Kalibrierung. Die Wischfeuchtigkeit beeinflusst die Gewichtung (16 = neutral). Gemischte Aufträge benötigen belastbare Raumflächengewichte und bestätigte Raumergebnisse. Ohne eindeutige Aufteilung erfolgt keine Verbrauchskalibrierung.
 - Nur korrelierte DODENA-Aufträge zählen. Stationstätigkeit außerhalb der Auftragsbeobachtung und externe Reinigungen werden nicht zugerechnet. Neustarts oder unvollständige Beobachtungen können einen Lernzyklus ungültig machen. Frühzeitiges Auffüllen beginnt einen neuen Zyklus, liefert aber keinen vollständigen Kalibrierungspunkt.
 - „Frischwasser vollständig aufgefüllt“ setzt den geschätzten Bestand auf voll; „Schmutzwasser vollständig entleert“ setzt ihn auf leer. „Kompletter Wasserwechsel“ kombiniert beides. Die getrennten Bestätigungen für **vollen Schmutzwassertank entleert** und **vollen Staubbeutel gewechselt** sind nur für tatsächliche Vollzustände gedacht. Dreames `not_installed_or_full` und `check` werden nicht automatisch als voll gewertet.
 - Optionale automatische Nachfüllannahme erkennt das Ende einer beobachteten Frischwasserwarnung. Das ist eine Nutzerannahme, kein gemessener Vollstand. Bei Teilbefüllungen die Option ausgeschaltet lassen. Manuelle/NFC-Bestätigung ist jederzeit möglich; Doppelbestätigungen werden unterdrückt.

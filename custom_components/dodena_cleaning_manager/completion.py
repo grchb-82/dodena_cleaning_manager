@@ -9,6 +9,7 @@ BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
               'returning_to_wash_paused', 'returning_to_empty',
               'returning_to_empty_paused', 'segment_cleaning', 'zone_cleaning',
               'spot_cleaning', 'mapping', 'cruising', 'shortcut_task')
+WASH_ACTIVE = ('washing', 'paused', 'clean_add_water')
 
 
 def segment_set(value):
@@ -42,6 +43,22 @@ def baseline(snapshot, map_id):
     return {'map_id': map_id, 'count': count,
             'history_at': max((r['timestamp'] for r in history_entries(snapshot)), default=0),
             'matched': False, 'completed': [], 'skipped': [], 'invalid': False}
+
+
+def terminal_state(snapshot):
+    return (snapshot.get('state') in ('docked', 'idle') or
+            (snapshot.get('state') == 'drying' and snapshot.get('docked') is True
+             and snapshot.get('wash_status') == 'drying'))
+
+
+def terminal_busy(snapshot):
+    return (any(snapshot.get(key) is not None and snapshot[key] is not False for key in BUSY_FLAGS)
+            or snapshot.get('wash_status') in WASH_ACTIVE
+            or snapshot.get('empty_status') == 'active')
+
+
+def room_history(row):
+    return isinstance(row.get('status'), str) and row['status'].strip().lower().replace('_', ' ') == 'room cleaning'
 
 
 def recorded_segment_command(batch):
@@ -83,6 +100,7 @@ def resume(batch):
         return
     if evidence.get('invalid'):
         return
+    evidence.pop('terminal_idle_at', None)
     if recorded_segment_command(batch) and evidence.get('matched') is True:
         evidence.update(recovered=True, review='recovery_pending')
     else:
@@ -100,6 +118,11 @@ def positive_measure(value, suffix):
     return type(value) in (int, float) and 0 < value < 1e9 and math.isfinite(value)
 
 
+def has_run_measure(row):
+    return (positive_measure(row.get('cleaned_area'), 'm²')
+            or positive_measure(row.get('cleaning_time'), 'min'))
+
+
 def history_confirms_single(batch, snapshot, row, requested, failed, now):
     """One matched requested room and a fresh successful, nonempty room run.
 
@@ -111,9 +134,35 @@ def history_confirms_single(batch, snapshot, row, requested, failed, now):
             and recorded_segment_command(batch)
             and snapshot.get('error') == 'no_error'
             and not row.get('interrupt_reason')
-            and positive_measure(row.get('cleaned_area'), 'm²')
-            and positive_measure(row.get('cleaning_time'), 'min')
+            and has_run_measure(row)
             and observed is not None and row['timestamp'] <= observed.timestamp())
+
+
+def record_start_event(batch, snapshot, data, at):
+    """Use a post-command event as another exact start observation."""
+    ev = batch.get('evidence') or {}
+    event_at, command_at = aware_time(at), aware_time(batch.get('command_at'))
+    if (not valid_evidence(batch, ev) or ev.get('invalid') or ev.get('matched')
+            or not recorded_segment_command(batch) or data.get('completed') is not False
+            or event_at is None or command_at is None or event_at < command_at
+            or type(snapshot.get('map_id')) is not int or snapshot['map_id'] != ev['map_id']
+            or type(snapshot.get('count')) is not int
+            or snapshot['count'] not in (ev['count'], ev['count']+1)):
+        return False
+    if (any(data.get(field) for field in ('active_areas', 'active_points', 'active_cruise_points', 'predefined_points'))
+            or any(kind in str(data.get('status', '')).lower().replace(' ', '_')
+                   for kind in ('zone', 'spot', 'auto_clean', 'mapping', 'cruise'))):
+        ev.update(invalid=True, review='non_room_task')
+        return True
+    requested = {job['segment'] for job in batch['jobs'].values()}
+    active = segment_set(data.get('active_segments'))
+    if active == requested:
+        ev['matched'] = True
+        return True
+    if active:
+        ev.update(invalid=True, review='different_active_segments', observed_segments=sorted(active))
+        return True
+    return False
 
 
 def record_completion_event(batch, snapshot, data, at):
@@ -126,7 +175,7 @@ def record_completion_event(batch, snapshot, data, at):
     event_at = aware_time(at)
     command_at = aware_time(batch.get('command_at'))
     if (not isinstance(evidence, dict) or not valid_evidence(batch, evidence)
-            or evidence.get('invalid') or not evidence.get('matched')
+            or evidence.get('invalid')
             or not recorded_segment_command(batch) or data.get('completed') is not True
             or event_at is None or command_at is None or event_at < command_at
             or type(snapshot.get('map_id')) is not int
@@ -137,7 +186,7 @@ def record_completion_event(batch, snapshot, data, at):
     requested = {job['segment'] for job in batch['jobs'].values()}
     active = segment_set(data.get('active_segments'))
     skipped = segment_set(data.get('skipped_segments', []))
-    status = str(data.get('status', '')).lower()
+    status = str(data.get('status', '')).lower().replace(' ', '_')
     if (any(data.get(field) for field in ('active_areas', 'active_points', 'active_cruise_points', 'predefined_points'))
             or any(kind in status for kind in ('zone', 'spot', 'auto_clean', 'mapping', 'cruise'))):
         evidence.update(invalid=True, review='non_room_task')
@@ -159,7 +208,7 @@ def record_completion_event(batch, snapshot, data, at):
                             observed_segments=sorted(active))
             return True
         return False
-    if not positive_measure(data.get('cleaned_area'), 'm²') or not positive_measure(data.get('cleaning_time'), 'min'):
+    if not has_run_measure(data):
         return False
     result = {'at': at, 'segments': sorted(active), 'skipped': sorted(skipped)}
     old = evidence.get('completed_event')
@@ -169,6 +218,7 @@ def record_completion_event(batch, snapshot, data, at):
             return True
         return False
     evidence['completed_event'] = result
+    evidence['matched'] = True  # exact positive post-command event, not an idle segment list
     return True
 
 
@@ -183,8 +233,7 @@ def event_confirms_group(batch, snapshot, row, requested, now):
             and segment_set(event.get('skipped')) is not None
             and row['completed'] is True and not row.get('interrupt_reason')
             and snapshot.get('error') == 'no_error'
-            and positive_measure(row.get('cleaned_area'), 'm²')
-            and positive_measure(row.get('cleaning_time'), 'min'))
+            and has_run_measure(row))
 
 
 def confirmation_time(snapshot, row, now, event_at=None):
@@ -262,10 +311,8 @@ def evaluate(batch, snapshot, now=None):
     state = snapshot.get('state')
     if (state in (None, 'unknown', 'unavailable') or type(count) is not int
             or type(snapshot.get('map_id')) is not int):
-        if evidence['matched']:
-            evidence['review'] = 'waiting_for_telemetry'
-        else:
-            evidence.update(invalid=True, review='map_counter_or_availability_changed')
+        evidence.pop('terminal_idle_at', None)
+        evidence['review'] = 'waiting_for_telemetry'
         return None
     if (snapshot['map_id'] != evidence['map_id']
             or count not in (evidence['count'], evidence['count'] + 1)):
@@ -276,8 +323,8 @@ def evaluate(batch, snapshot, now=None):
                       'zone_docking_paused', 'spot_cleaning', 'spot_cleaning_paused',
                       'auto_cleaning', 'auto_cleaning_paused', 'auto_mopping_paused',
                       'fast_mapping')
-    if ((state in ('cleaning', 'paused', 'returning') or count == evidence['count'] + 1)
-            and task in non_room_tasks):
+    if (state in ('cleaning', 'paused', 'returning') and task in non_room_tasks
+            and snapshot.get('docked') is not True):
         evidence.update(invalid=True, review='non_room_task')
         return None
     active = segment_set(snapshot.get('active_segments'))
@@ -308,16 +355,29 @@ def evaluate(batch, snapshot, now=None):
                         return None
                     if active == requested:
                         evidence[field] = sorted(set(evidence[field]) | values)
-    if state not in ('docked', 'idle') or count != evidence['count'] + 1:
+    if not terminal_state(snapshot) or count != evidence['count'] + 1:
+        evidence.pop('terminal_idle_at', None)
         return None
-    if task != 'completed':
+    if task != 'completed' and not (snapshot.get('docked') is True
+            and snapshot.get('wash_status') == 'drying' and evidence.get('matched')
+            and (task in (None, 'room_cleaning', 'segment_cleaning') or evidence.get('completed_event'))):
+        evidence.pop('terminal_idle_at', None)
         evidence['review'] = 'waiting_for_completed_task_status'
         return None
-    if (any(snapshot.get(key) is not None and snapshot[key] is not False for key in BUSY_FLAGS)
-            or snapshot.get('wash_status') in ('washing', 'paused')
-            or snapshot.get('empty_status') == 'active'):
+    if (terminal_busy(snapshot) or (state == 'idle' and snapshot.get('docked') is False
+                                   and snapshot.get('wash_status') in ('idle', 'drying'))):
+        evidence.pop('terminal_idle_at', None)
         evidence['review'] = 'waiting_for_terminal_idle'
         return None
+    if snapshot.get('wash_status') == 'idle' and now is not None:
+        observed, first = aware_time(now), aware_time(evidence.get('terminal_idle_at'))
+        if observed is not None and (first is None or first > observed):
+            evidence['terminal_idle_at'] = now
+            evidence['review'] = 'waiting_for_terminal_idle'
+            return None
+        if first is not None and observed is not None and (observed-first).total_seconds() < 10:
+            evidence['review'] = 'waiting_for_terminal_idle'
+            return None
     # Dreame history uses whole seconds. A start in the same second as the
     # command must not be excluded by its fractional HA timestamp. Fresh
     # history, a new counter and observed matching segments remain required.
@@ -342,7 +402,7 @@ def evaluate(batch, snapshot, now=None):
     if not isinstance(row.get('status'), str) or not row['status']:
         evidence['review'] = 'missing_history_task_type'
         return None
-    if row['status'] != 'Room cleaning':
+    if not room_history(row):
         evidence.update(invalid=True, review='non_room_history')
         return None
     if not evidence['matched']:

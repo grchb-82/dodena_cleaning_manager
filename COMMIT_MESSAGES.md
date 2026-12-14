@@ -2,14 +2,14 @@
 
 ## Title
 
-Add adaptive room learning and consumable management
+Fix cleaning completion and adaptive resource learning
 
 ## Description
 
-- Learn room-specific cleaning area and duration from correlated cleaning observations.
-- Improve water consumption weighting using learned room areas and reject ambiguous resource measurements.
-- Track observed cleaning and station phases separately.
-- Configure independent detergent compartments, dosing assignments, calibration cycles and NFC refill actions.
-- Add individual consumable replacement thresholds and persistent NFC confirmation events for inventory booking.
-- Display room learning, maintenance warnings and detergent estimates in the integrated cleaning plan card.
-- Release version 0.1.19.
+- Correlate Dreame start and completion events with fresh room history and handle docked drying without premature completion.
+- Read registry-owned telemetry and supported vacuum attributes, including room IDs, cleaning counters and station status.
+- Learn confirmed single-room cleaning area independently of duration, cleaning mode and resource calibration.
+- Use reconciled per-room measurements for mixed-mode resource accounting and count station water-refill phases as part of the same mop wash.
+- Learn area from unambiguous externally initiated single-room runs without changing the cleaning queue.
+- Prevent duplicate room observations and resource accounting; expose room learning and tank calibration diagnostics.
+- Release version 0.1.20.
