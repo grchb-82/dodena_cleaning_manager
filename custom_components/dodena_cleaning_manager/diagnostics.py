@@ -3,7 +3,7 @@ import math
 
 from . import room_config
 from .batch_recovery import BUSY_FLAGS
-from .completion import history_entries, segment_set
+from .completion import history_entries, history_interrupted, segment_set
 
 
 def scalar(value):
@@ -30,7 +30,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
                 ('state', 'map_id', 'count', 'task_status', 'error', 'wash_status',
                  'empty_status', 'docked', 'current_segment', 'cleaned_area', 'cleaning_time',
                  'cleaning_mode', 'customized_cleaning', *BUSY_FLAGS)},
-               'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status')},
+               'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status', 'resumed_at')},
                'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
                'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
                'evidence': {key: scalar(evidence.get(key)) for key in ('map_id', 'count', 'history_at',
@@ -45,7 +45,9 @@ async def async_get_config_entry_diagnostics(hass, entry):
                                   if room.get('room_learning_issue') and key in manager.rooms
                                   and any(item['vacuum'] == robot for item in room_config.mappings(manager.rooms[key]))]
         marker = batch.get('recovery_dock') or {}
-        row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count')}
+        row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count', 'history_at', 'review')}
+        wait = batch.get('completion_wait') or {}
+        row['completion_wait'] = {key: scalar(wait.get(key)) for key in ('first', 'last', 'review', 'stalled')}
         issue = manager.state.get('completion_errors', {}).get(robot, {})
         row['last_completion_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at', 'recovered', 'original_code')}
         for key in ('active_segments', 'completed_segments', 'skipped_segments'):
@@ -54,6 +56,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
         for item in sorted(history_entries(snapshot), key=lambda r: r['timestamp'], reverse=True)[:5]:
             row['history'].append({key: scalar(item.get(key)) for key in
                                    ('timestamp', 'completed', 'status', 'cleaned_area', 'cleaning_time')})
+            row['history'][-1]['interrupted'] = history_interrupted(item)
         intents = manager.state.get('immediate_requests', {})
         row['immediate_requests'] = [{'at': scalar(intent.get('at'))} for intent in intents.values()
                                      if intent.get('robot') == robot]

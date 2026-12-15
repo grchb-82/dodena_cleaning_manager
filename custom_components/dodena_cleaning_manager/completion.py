@@ -10,6 +10,37 @@ BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
               'returning_to_empty_paused', 'segment_cleaning', 'zone_cleaning',
               'spot_cleaning', 'mapping', 'cruising', 'shortcut_task')
 WASH_ACTIVE = ('washing', 'paused', 'clean_add_water')
+STARTUP_GRACE_SECONDS = 90
+WAIT_REVIEWS = frozenset(('recovery_pending', 'waiting_for_telemetry',
+                          'waiting_for_fresh_history', 'waiting_for_completed_task_status',
+                          'waiting_for_terminal_idle', 'waiting_for_cleaning_count'))
+
+
+def history_interrupted(row):
+    """Only explicit no-interruption representations are non-errors."""
+    reason = row.get('interrupt_reason')
+    if reason is None or reason is False or type(reason) is int and reason == 0:
+        return False
+    if isinstance(reason, str):
+        return reason.strip().casefold().replace(' ', '_') not in (
+            '', 'none', 'no_error', 'no_interrupt', 'no_interruption')
+    return True
+
+
+def startup_pending(batch, now):
+    """Do not reconcile stale, partially restored HA state on startup."""
+    if 'resumed_at' not in batch:
+        return False
+    resumed, current = aware_time(batch.get('resumed_at')), aware_time(now)
+    return (resumed is None or current is None or
+            (current - resumed).total_seconds() < STARTUP_GRACE_SECONDS)
+
+
+def informational_wait(batch):
+    evidence = batch.get('evidence') or {}
+    review = evidence.get('review') if isinstance(evidence, dict) else None
+    return (batch.get('status') == 'sent' and isinstance(evidence, dict)
+            and not evidence.get('invalid') and isinstance(review, str) and review in WAIT_REVIEWS)
 
 
 def segment_set(value):
@@ -85,23 +116,29 @@ def aware_time(value):
         return None
 
 
-def resume(batch):
-    """Preserve verified observations, never revive already invalid evidence.
+def resume(batch, now=None):
+    """Reconcile acknowledged commands after HA state has settled.
 
-    A restart before a matching start was recorded, or during an uncertain
-    command, is not recoverable automatically. Legacy invalidations may mask
-    older conflicts, so do not simply clear them on upgrade.
+    Keep prior positive evidence. An unmatched acknowledged command can still
+    obtain an exact start/completion observation; an idle history alone is
+    never sufficient. Never revive conflicting evidence or uncertain dispatch.
     """
+    if now is not None:
+        batch['resumed_at'] = now
     evidence = batch.get('evidence')
     if not evidence:
         return
     if not isinstance(evidence, dict):
         batch['evidence'] = {'invalid': True, 'review': 'invalid_evidence'}
         return
-    if evidence.get('invalid'):
+    if evidence.get('invalid') is True:
+        return
+    if not valid_evidence(batch, evidence):
+        batch['evidence'] = {'invalid': True, 'review': 'invalid_evidence'}
         return
     evidence.pop('terminal_idle_at', None)
-    if recorded_segment_command(batch) and evidence.get('matched') is True:
+    evidence.pop('room_outcomes', None)
+    if recorded_segment_command(batch):
         evidence.update(recovered=True, review='recovery_pending')
     else:
         evidence.update(invalid=True, review='restart_during_batch')
@@ -133,7 +170,7 @@ def history_confirms_single(batch, snapshot, row, requested, failed, now):
     return (len(requested) == 1 and not failed and row['completed'] is True
             and recorded_segment_command(batch)
             and snapshot.get('error') == 'no_error'
-            and not row.get('interrupt_reason')
+            and not history_interrupted(row)
             and has_run_measure(row)
             and observed is not None and row['timestamp'] <= observed.timestamp())
 
@@ -147,7 +184,8 @@ def record_start_event(batch, snapshot, data, at):
             or event_at is None or command_at is None or event_at < command_at
             or type(snapshot.get('map_id')) is not int or snapshot['map_id'] != ev['map_id']
             or type(snapshot.get('count')) is not int
-            or snapshot['count'] not in (ev['count'], ev['count']+1)):
+            or snapshot['count'] not in (ev['count'], ev['count']+1)
+            or (ev.get('recovered') and snapshot['count'] != ev['count'])):
         return False
     if (any(data.get(field) for field in ('active_areas', 'active_points', 'active_cruise_points', 'predefined_points'))
             or any(kind in str(data.get('status', '')).lower().replace(' ', '_')
@@ -228,10 +266,12 @@ def event_confirms_group(batch, snapshot, row, requested, now):
     if not isinstance(event, dict) or not recorded_segment_command(batch):
         return False
     at, current = aware_time(event.get('at')), aware_time(now)
-    return (at is not None and current is not None and row['timestamp'] <= at.timestamp()
+    command = aware_time(batch.get('command_at'))
+    return (at is not None and current is not None and command is not None
+            and command <= at and row['timestamp'] <= at.timestamp()
             and at <= current and segment_set(event.get('segments')) == requested
             and segment_set(event.get('skipped')) is not None
-            and row['completed'] is True and not row.get('interrupt_reason')
+            and row['completed'] is True and not history_interrupted(row)
             and snapshot.get('error') == 'no_error'
             and has_run_measure(row))
 
@@ -306,6 +346,11 @@ def evaluate(batch, snapshot, now=None):
     if not valid_evidence(batch, evidence):
         evidence.update(invalid=True, review='invalid_evidence')
         return None
+    if startup_pending(batch, now):
+        evidence['review'] = 'recovery_pending'
+        return None
+    # Every review describes the current observation, not an earlier wait.
+    evidence.pop('review', None)
     requested = {job['segment'] for job in batch['jobs'].values()}
     count = snapshot.get('count')
     state = snapshot.get('state')
@@ -337,7 +382,8 @@ def evaluate(batch, snapshot, now=None):
             evidence.update(invalid=True, review='different_active_segments',
                             observed_segments=sorted(active))
             return None
-        if active == requested and state == 'cleaning':
+        if (active == requested and state == 'cleaning'
+                and (not evidence.get('recovered') or evidence['matched'] or count == evidence['count'])):
             evidence['matched'] = True
         # Dreame may publish the last segment completion while returning.
         # A subset may describe progress or a different command. Tolerate it
@@ -357,6 +403,8 @@ def evaluate(batch, snapshot, now=None):
                         evidence[field] = sorted(set(evidence[field]) | values)
     if not terminal_state(snapshot) or count != evidence['count'] + 1:
         evidence.pop('terminal_idle_at', None)
+        if terminal_state(snapshot):
+            evidence['review'] = 'waiting_for_cleaning_count'
         return None
     if task != 'completed' and not (snapshot.get('docked') is True
             and snapshot.get('wash_status') == 'drying' and evidence.get('matched')
@@ -364,8 +412,7 @@ def evaluate(batch, snapshot, now=None):
         evidence.pop('terminal_idle_at', None)
         evidence['review'] = 'waiting_for_completed_task_status'
         return None
-    if (terminal_busy(snapshot) or (state == 'idle' and snapshot.get('docked') is False
-                                   and snapshot.get('wash_status') in ('idle', 'drying'))):
+    if terminal_busy(snapshot) or snapshot.get('docked') is False:
         evidence.pop('terminal_idle_at', None)
         evidence['review'] = 'waiting_for_terminal_idle'
         return None
@@ -441,6 +488,31 @@ def evaluate(batch, snapshot, now=None):
     if not blocked_ids <= requested:
         evidence.update(invalid=True, review='unexpected_blocked_rooms')
         return None
+    # Dreame may publish final per-segment results only after clearing the
+    # active list. Baseline lists were empty, and we now have a matched start,
+    # one new counter and a fresh room history. Never use foreign segments.
+    if snapshot.get('active_segments') not in (None, [], ()) and (active is None or not active <= requested):
+        evidence.update(invalid=True, review='unexpected_room_result')
+        return None
+    if recorded_segment_command(batch) and (snapshot.get('active_segments') in (None, [], ())
+                                            or active == requested):
+        for field in ('completed', 'skipped'):
+            raw = snapshot.get(field + '_segments')
+            if raw is None:
+                continue
+            values = segment_set(raw)
+            if values is None or not values <= requested:
+                evidence.update(invalid=True, review='unexpected_room_result')
+                return None
+            evidence[field] = sorted(set(evidence[field]) | values)
+    if snapshot.get('error') in (None, 'unknown', 'unavailable'):
+        evidence['review'] = 'waiting_for_telemetry'
+        return None
+    if snapshot.get('error') != 'no_error':
+        # A current station/robot error is not proof that the historical
+        # cleaning was interrupted. Wait for a coherent error-free snapshot.
+        evidence['review'] = 'waiting_for_robot_error_clear'
+        return None
     failed = blocked_ids | set(evidence['skipped'])
     group_event = event_confirms_group(batch, snapshot, row, requested, now)
     if group_event:
@@ -451,7 +523,7 @@ def evaluate(batch, snapshot, now=None):
         failed |= event_skipped
     evidence['blocked'] = sorted(blocked_ids)
     successful = set(evidence['completed']) - failed
-    if row.get('interrupt_reason') or snapshot.get('error') not in (None, 'no_error'):
+    if history_interrupted(row) or row['completed'] is False:
         if successful or failed != requested:
             evidence['review'] = 'interrupted_or_error'
             if now is not None and recorded_segment_command(batch):

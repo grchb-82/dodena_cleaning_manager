@@ -4,6 +4,7 @@ from copy import deepcopy
 from zoneinfo import ZoneInfo
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.components.button import ButtonEntity
+from homeassistant.helpers.entity import DeviceInfo
 from .entity import ManagerEntity
 from .const import DOMAIN
 from . import resource_config as rc, resources, model, detergents
@@ -17,8 +18,9 @@ class ResourceEntity(ManagerEntity):
         self._attr_unique_id = identity + '_' + field
         state = manager.hass.states.get(robot)
         name = getattr(state,'name',robot)
-        self._attr_device_info = {'identifiers':{(DOMAIN,identity)},
-            'name':f'{name} – DODENA Resources', 'manufacturer':'DODENA', 'model':'Resource management'}
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, identity)}, name=f'{name} – DODENA Resources',
+            manufacturer='DODENA', model='Resource management')
 
     @property
     def available(self):

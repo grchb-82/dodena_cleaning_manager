@@ -55,7 +55,7 @@ def record(state, configs, robot, batch, snapshot, successful, now):
         return 'missing_history'
     row = rows[0]
     if (not completion.room_history(row) or row.get('completed') is not True
-            or row.get('interrupt_reason') or row.get('blocked_rooms')
+            or completion.history_interrupted(row) or row.get('blocked_rooms')
             or snapshot.get('error') != 'no_error'):
         return 'unverified_history'
     area, minutes = measure(row.get('cleaned_area'), 'm²'), measure(row.get('cleaning_time'), 'min')

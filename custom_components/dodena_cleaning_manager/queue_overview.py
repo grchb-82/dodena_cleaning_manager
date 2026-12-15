@@ -6,7 +6,7 @@ not a reservation, a promised start or proof of a usable profile.
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from . import model, optimizer, room_config, room_timing, windows
+from . import completion, model, optimizer, room_config, room_timing, windows
 from .diagnostic_messages import describe
 
 
@@ -31,12 +31,13 @@ def label(code, language):
 
 def review_required(batch):
     evidence = batch.get('evidence') or {}
+    if not isinstance(evidence, dict):
+        return True
     review = batch.get('completion_review') or evidence.get('review')
+    wait = batch.get('completion_wait') or {}
     return bool(batch.get('status') == 'uncertain' or evidence.get('invalid')
-                or batch.get('recovery_dock')
-                or (review and review not in ('recovery_pending', 'waiting_for_telemetry',
-                                              'waiting_for_fresh_history', 'waiting_for_completed_task_status',
-                                              'waiting_for_terminal_idle')))
+                or (review and (not isinstance(review, str) or review not in completion.WAIT_REVIEWS))
+                or (isinstance(wait, dict) and wait.get('stalled') is True))
 
 
 def scheduled_slots(start, zone):

@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
 from .const import DOMAIN
-from .planning import STATION_WAIT, station_wait
+from .planning import STATION_WAIT
 from . import room_learning
 from .external_learning import ExternalLearning
 from .resource_runtime import ResourceRuntime
@@ -96,6 +96,7 @@ class Manager:
         for robot, issue in list(errors.items()):
             if issue.get('code') == STATION_WAIT:
                 errors.pop(robot)
+        resumed_at = utcnow() if self.hass.state is CoreState.running else None
         for batch in next_state['active'].values():
             settled = batch.get('settled', {})
             if (not isinstance(settled, dict) or not set(settled) <= set(batch['jobs'])
@@ -105,7 +106,9 @@ class Manager:
             if batch['status'] == 'dispatching':
                 batch['status'] = 'uncertain'
             batch.pop('recovery_dock', None)
-            completion.resume(batch)
+            batch.pop('completion_wait', None)
+            completion.resume(batch, resumed_at)
+            batch['resumed_at'] = resumed_at  # None until CoreState.running
             if batch.get('learning_profiles'):
                 batch['learning_interrupted'] = True
         immediate.reset_observations(next_state)
@@ -150,7 +153,8 @@ class Manager:
         if not isinstance(robot, str) or robot not in self.assigned_robots():
             return
         async with self.lock:
-            if self.closing or self.configuration_pending or not self.configuration_is_current():
+            if (self.hass.state is not CoreState.running or self.closing
+                    or self.configuration_pending or not self.configuration_is_current()):
                 return
             if robot not in self.state['active'] or robot in immediate.interruptions(self.state):
                 return
@@ -387,7 +391,8 @@ class Manager:
     async def monitor(self, now, *, only_robot=None):
         """Reconcile results, then advance only explicit persisted immediate requests."""
         async with self.lock:
-            if self.closing or self.configuration_pending or not self.configuration_is_current():
+            if (self.hass.state is not CoreState.running or self.closing
+                    or self.configuration_pending or not self.configuration_is_current()):
                 return
             now = dt_util.utcnow()  # refresh after lock; history may have arrived while waiting
             state = deepcopy(self.state)
@@ -399,10 +404,14 @@ class Manager:
                     continue
                 if only_robot is not None and robot != only_robot:
                     continue
+                if 'resumed_at' in batch and batch['resumed_at'] is None:
+                    batch['resumed_at'] = now.isoformat()
                 evidence = batch.get('evidence') or {}
                 if not isinstance(evidence, dict):
                     evidence = batch['evidence'] = {'invalid': True, 'review': 'invalid_evidence'}
                 was_invalid = evidence.get('invalid', False)
+                if completion.startup_pending(batch, now.isoformat()):
+                    continue
                 snapshot = self.telemetry(robot)
                 self.resources.observe(batch, robot, snapshot)
                 successful = completion.evaluate(batch, snapshot, now.isoformat())
@@ -464,20 +473,24 @@ class Manager:
                     for key in retry:
                         state['rooms'][key]['room_learning_issue'] = 'unverified_completion'
                     self.resources.invalidate(state, robot)
-                    self.record_completion_error(state, robot, 'completion_unconfirmed', batch)
+                    self.record_completion_error(state, robot, 'completion_unconfirmed', batch, snapshot)
                     issue = state['completion_errors'][robot]
                     issue.update(recovered=True, original_code=review or 'completion_unconfirmed')
                     model.resolve(state, robot, batch['id'], [], at, outcomes=retry)
                     continue
-                if station_wait(batch):
-                    # A final station activity is not a completion failure.
-                    # Keep real errors and all reservation/recovery safeguards.
+                stalled = batch_recovery.stalled_wait(batch, snapshot, at)
+                if completion.informational_wait(batch) and not stalled:
+                    # Ordinary station/history waits are not errors. A prior
+                    # error for this batch is no longer current.
+                    previous_issue = state.get('completion_errors', {}).get(robot, {})
+                    if previous_issue.get('batch_id') == batch['id']:
+                        state['completion_errors'].pop(robot, None)
                     continue
                 if (completion.terminal_state(snapshot) and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
-                    code = review or 'dispatch_uncertain'
-                    self.record_completion_error(state, robot, code, batch)
+                    code = 'completion_telemetry_stalled' if stalled else (review or 'dispatch_uncertain')
+                    self.record_completion_error(state, robot, code, batch, snapshot)
                     # Notify once when a stale unresolved batch prevents unrelated
                     # waiting work for this robot. Ordinary brief history delays
                     # do not warrant a persistent notification.
@@ -577,7 +590,7 @@ class Manager:
             except Exception:
                 _LOGGER.exception('Unable to notify about repeated cleaning failures: %s', key)
 
-    def record_completion_error(self, state, robot, code, batch):
+    def record_completion_error(self, state, robot, code, batch, snapshot=None):
         errors = state.setdefault('completion_errors', {})
         previous = errors.get(robot, {})
         unresolved = [key for key in batch['jobs'] if key not in batch.get('settled', {})]
@@ -592,13 +605,32 @@ class Manager:
         observed = (batch.get('evidence') or {}).get('observed_segments')
         if completion.segment_set(observed) is not None:
             errors[robot]['observed_segments'] = list(observed)
-        _LOGGER.warning('Cleaning completion %s: %s; batch=%s', robot, code, batch['id'])
+        if snapshot is not None:
+            # Keep diagnostics bounded; never dump the full history or map.
+            detail = {}
+            for key in ('state', 'task_status', 'error', 'wash_status', 'empty_status', 'count'):
+                value = snapshot.get(key)
+                if (type(value) is bool or type(value) is int and 0 <= value <= 10**12
+                        or isinstance(value, str) and len(value) <= 80):
+                    detail[key] = value
+            detail['busy_flags'] = [key for key in completion.BUSY_FLAGS if snapshot.get(key) is True]
+            detail['review'] = (batch.get('evidence') or {}).get('review')
+            history = completion.history_entries(snapshot)
+            if history:
+                latest = max(history, key=lambda row: row['timestamp'])
+                detail['latest_history'] = {'timestamp': latest['timestamp'],
+                    'completed': latest.get('completed') if type(latest.get('completed')) is bool else None,
+                    'interrupted': completion.history_interrupted(latest)}
+            errors[robot]['telemetry'] = detail
+        _LOGGER.warning('Cleaning completion %s: %s; batch=%s; telemetry=%s',
+                        robot, code, batch['id'], errors[robot].get('telemetry', {}))
 
     async def tick(self, now):
         # One persisted automatic dispatch window; no catch-up on restart.
         async with self.lock:
             slot = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
-            if (self.closing or self.configuration_pending or not self.configuration_is_current()
+            if (self.hass.state is not CoreState.running or self.closing
+                    or self.configuration_pending or not self.configuration_is_current()
                     or now.minute != 30 or not self.window_is_open(slot)):
                 return
             last_slot = self.state['last_slot']

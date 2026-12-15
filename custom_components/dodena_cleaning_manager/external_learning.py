@@ -65,7 +65,7 @@ class ExternalLearning:
                 row = rows[0]
                 area = room_learning.measure(row.get('cleaned_area'), 'm²')
                 if (area is None or not completion.room_history(row) or row.get('completed') is not True
-                        or row.get('interrupt_reason') or row.get('blocked_rooms')
+                        or completion.history_interrupted(row) or row.get('blocked_rooms')
                         or snapshot.get('error') != 'no_error' or row.get('map_id', map_id) != map_id):
                     return
                 key = previous['room']

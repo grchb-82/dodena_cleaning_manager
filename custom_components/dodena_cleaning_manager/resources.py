@@ -304,7 +304,7 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
     washes, emptyings = tracking.get('washes',0), tracking.get('emptyings',0)
     vacuum, mop, factor = split_area(batch, area, successful)
     complete = (bool(tracking.get('complete')) and not batch.get('resource_interrupted')
-                and row.get('completed') is True and not row.get('interrupt_reason')
+                and row.get('completed') is True and not completion.history_interrupted(row)
                 and set(successful) == set(batch['jobs']) and vacuum is not None and factor is not None)
     delta = {'jobs':1,'area':area,'vacuum_area':vacuum or 0,'mop_area':mop or 0,
              'washes':washes,'emptyings':emptyings,'unclassified_jobs':int(vacuum is None),
@@ -340,7 +340,7 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
                     cycle['work'] += work
     bag=record['cycles']['dust_bag']
     if bag['at'] and bag['valid'] and vacuum is not None and not batch.get('resource_interrupted'):
-        if row.get('completed') is True and not row.get('interrupt_reason') and set(successful) == set(batch['jobs']):
+        if row.get('completed') is True and not completion.history_interrupted(row) and set(successful) == set(batch['jobs']):
             bag['work'] += vacuum
         else:
             bag['valid'] = False
