@@ -11,6 +11,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
+from . import mop_batches
 from .const import DOMAIN
 from .planning import STATION_WAIT
 from . import room_learning
@@ -866,10 +867,11 @@ class Manager:
         # Filter before planning, including speculative lookahead candidates.
         # Only the explicit single-room action may opt out of its room window.
         manual_room = slot is None and only_rooms is not None and len(only_rooms) == 1
+        future_rooms = dict(effective)
         allowed = {key for key in effective if (force and key in only_rooms) or self.room_start_allowed(
             key, manual=manual_room and key in only_rooms)}
         for key in set(effective) - allowed:
-            effective[key].update(vacuum='', segment=0)
+            effective[key] = {**effective[key], 'vacuum': '', 'segment': 0}
         # Report rooms that could not even reach batch planning, without
         # mutating or discarding their pending requests.
         blocked = deepcopy(self.state)
@@ -914,14 +916,19 @@ class Manager:
                 continue
             requested_at = utcnow()
             try:
-                plan = (optimizer.BatchPlan(tuple(keys), reason='immediate') if force else
-                        optimizer.plan_batch(self.state, effective, robot, keys,
-                                             requested_at, self.policies, manual=slot is None))
+                plan, mop_type, unavailable = mop_batches.plan_for_robot(
+                    self, robot, effective, future_rooms, keys, requested_at,
+                    manual=slot is None, force=force)
             except ValueError:
                 state = deepcopy(self.state)
                 self.record_start_error(state, robot, 'invalid_policy', 'Invalid batch policy', keys)
                 await self.commit(state)
                 continue
+            if unavailable:
+                state = deepcopy(self.state)
+                self.record_start_error(state, robot, 'mop_assignment_unavailable',
+                                        'Dreame room mop assignment or selected map is unavailable', unavailable)
+                await self.commit(state)
             if not plan.pending:
                 continue
             before_reservation = self.state
@@ -950,6 +957,8 @@ class Manager:
                 await self.commit(state)
                 continue
             batch['release_reason'] = plan.reason
+            if mop_type in mop_sequence.MOP_TYPES:
+                batch['mop_type'] = mop_type
             batch['early_rooms'] = list(plan.early)
             map_ids = {effective[key].get('map_id') for key in batch['jobs']}
             batch['map_ids'] = sorted(map_ids, key=str)
@@ -1047,8 +1056,12 @@ class Manager:
                         failure_detail = 'Final profile verification failed'
             if prepared and guard():
                 try:
+                    if not mop_sequence.matches_batch(self, robot, selected_rooms, mop_type):
+                        raise ProfileError('Dreame room mop assignment changed before dispatch')
                     segments = await mop_sequence.prepare(self, robot, selected_rooms, segments, guard)
                     batch = self.state['active'][robot]
+                    if not mop_sequence.matches_batch(self, robot, selected_rooms, mop_type):
+                        raise ProfileError('Dreame room mop assignment changed during preparation')
                     if batch.get('mop_order') and any(profiles.explicit(room) for room in selected_rooms):
                         if not self.room_profiles.confirmed(robot, selected_rooms):
                             raise ProfileError('Room profile changed during sequence preparation')
@@ -1109,7 +1122,7 @@ class Manager:
             if status == 'uncertain':
                 self.record_start_error(state, robot, 'dispatch_uncertain', send_error, batch['jobs'], batch)
             else:
-                if not failed:
+                if not failed and not unavailable:
                     state.get('start_errors', {}).pop(robot, None)
                 if warnings:
                     state.setdefault('profile_warnings', {})[robot] = {

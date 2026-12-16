@@ -13,6 +13,36 @@ from .adapters.room_profiles import ProfileError
 
 _LOGGER = logging.getLogger(__name__)
 MOP_TYPES = ('a', 'b', 'c')
+SWEEPING = 'sweeping'
+
+
+def multiple_mops(attributes):
+    enabled = attributes.get('auto_change_mop')
+    capabilities = attributes.get('capabilities')
+    return (enabled is True or (enabled is not False and isinstance(capabilities, (list, tuple, set, frozenset))
+                                and 'auto_change_mop' in capabilities))
+
+
+def room_mop_type(manager, robot, room):
+    """Read the report for the assigned segment using the robot's own registry."""
+    segment = room['segment']
+    if room.get('cleaning_mode') == SWEEPING:
+        return SWEEPING
+    entity = manager.room_profiles.entity(robot, segment, 'mop_type')
+    value = manager.hass.states.get(entity)
+    if value is None or value.state not in MOP_TYPES:
+        raise ProfileError(f'Mop assignment unavailable for segment {segment}')
+    return value.state
+
+
+def matches_batch(manager, robot, rooms, mop_type):
+    attrs, map_id, _, _ = map_snapshot(manager, robot)
+    if not multiple_mops(attrs):
+        return mop_type is None
+    if mop_type is None or attrs.get('has_temporary_map') is True or map_id is None:
+        return False
+    return all(room.get('map_id') == map_id and room_mop_type(manager, robot, room) == mop_type
+               for room in rooms)
 
 
 def toilet(config):
@@ -90,22 +120,13 @@ def plan(manager, robot, rooms, segments):
         return None
     attrs, map_id, available, original = map_snapshot(manager, robot)
     toilets = {room['segment'] for room in rooms if toilet(room)}
-    capabilities = attrs.get('capabilities') or []
-    multi = attrs.get('auto_change_mop') is True or 'auto_change_mop' in capabilities
-    # If multiple mops are explicitly disabled, optimize as a single group.
-    multi = multi and attrs.get('auto_change_mop') is not False
+    multi = multiple_mops(attrs)
     if not multi and not toilets:
         return None
     if attrs.get('has_temporary_map') is True or type(map_id) is not int or not available or original is None:
         raise ProfileError('Mop order requires a verified selected map and complete sequence')
     if multi:
-        types = {}
-        for segment in segments:
-            entity = manager.room_profiles.entity(robot, segment, 'mop_type')
-            value = manager.hass.states.get(entity)
-            if value is None or value.state not in MOP_TYPES:
-                raise ProfileError(f'Mop assignment unavailable for segment {segment}')
-            types[segment] = value.state
+        types = {room['segment']: room_mop_type(manager, robot, room) for room in rooms}
     else:
         types = dict.fromkeys(segments, 'single')
     ordered = group_order(segments, types, toilets, mounted_type(attrs.get('current_mop_type')))

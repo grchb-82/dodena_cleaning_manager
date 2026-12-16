@@ -1,10 +1,10 @@
 # Commit Title
 
-Handle Dreame mop changes and delayed cleaning results
+Collect and dispatch Dreame rooms by mop type
 
 # Commit Notes
 
-- Treat Dreame mop installation and removal as active station phases and guard robot commands during those phases.
-- Keep unresolved rooms reserved when a matched run advances the cleaning counter before complete results arrive.
-- Surface stalled mop changes and pending room evidence in Home Assistant.
-- Document the Lovelace live map and path setting. Bump the integration to 0.1.22.
+- Create separate room batches for each Dreame mop type when automatic mop changing is enabled.
+- Release each mop group at an eligible dispatch check when no matching room can join before its collection deadline.
+- Apply room limits and lookahead within each group. Recheck mop assignments before starting the robot.
+- Release version 0.1.23.

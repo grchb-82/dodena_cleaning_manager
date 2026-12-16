@@ -40,21 +40,22 @@ def review_required(batch):
                 or (isinstance(wait, dict) and wait.get('stalled') is True))
 
 
-def scheduled_slots(start, zone):
-    """Yield the next eight days of actual local XX:30 instants in UTC.
+def scheduled_slots(start, zone, *, until=None):
+    """Yield actual local XX:30 instants in UTC, up to the supplied deadline.
 
     Search by UTC hour and the offsets at its two ends, so repeated or
     skipped hours (and fractional-hour timezones) are handled correctly.
     """
     start = start.astimezone(timezone.utc)
     hour = start.replace(minute=0, second=0, microsecond=0)
-    for _ in range(193):
+    hours = 193 if until is None else (until - hour) // timedelta(hours=1) + 1
+    for _ in range(hours):
         offsets = {hour.astimezone(zone).utcoffset(),
                    (hour + timedelta(minutes=59, seconds=59)).astimezone(zone).utcoffset()}
         minutes = {(30 - int(offset.total_seconds() // 60)) % 60 for offset in offsets}
         for minute in sorted(minutes):
             at = hour + timedelta(minutes=minute)
-            if at >= start and at.astimezone(zone).minute == 30:
+            if at >= start and (until is None or at <= until) and at.astimezone(zone).minute == 30:
                 yield at
         hour += timedelta(hours=1)
 

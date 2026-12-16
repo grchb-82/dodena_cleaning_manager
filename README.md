@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.22 – Moppwechsel und verspätete Reinigungsabschlüsse (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.23 – Sammelaufträge pro Moppart (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.22 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.22`, Typ: **JavaScript-Modul**.
+1. Version 0.1.23 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.23`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -95,7 +95,7 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 
 - **Raum jetzt reinigen** gilt auch bei deaktiviertem automatischem Sammelversand. Der Auftrag bleibt über Neustarts erhalten und wird außerhalb XX:30 weiterverarbeitet. Wiederholte Tastendrücke erzeugen keine parallelen Aufträge. Der Binärsensor „Sofortreinigung vorgemerkt“ und die Wartelistenattribute `immediate_rooms` und `immediate_count` zeigen die Anforderung.
 - Bei laufender Reinigung fordert DODENA einen kontrollierten Stopp an. Falls erforderlich wird ein Rückkehrbefehl angefordert. Karten-/Gerätezuordnung, Fehlerzustände und laufende Stationsmechanik werden geprüft. Die Freigabe erfordert wiederholt bestätigte Stationsruhe (mindestens fünf Sekunden, höchstens 90 Sekunden Beobachtungslücke). Extern gestartete Aufträge können unterbrochen werden; ihre ursprünglichen Räume können nicht rekonstruiert werden. Unklare Verbrauchsdaten werden nicht zur Kalibrierung verwendet.
-- Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei mehreren Mopptypen werden gleiche Mopps gruppiert, der gemeldete montierte Typ bevorzugt und Toiletten innerhalb ihrer Gruppe zuletzt eingeplant. Die numerische Angabe des montierten Mopps dient nur als Sortierhinweis. Die Raum-Moppzuordnung selbst wird nicht geändert.
+- Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei aktiviertem automatischem Dreame-Moppwechsel bleibt jede Moppart in einem eigenen Auftrag. Toiletten werden innerhalb ihres Auftrags zuletzt eingeplant. Die Moppart wird aus der Dreame-Zuordnung für den Raum auf der aktiven Karte gelesen.
 - Bei Bedarf wird die vollständige Dreame-Kartenreihenfolge vor dem Start gespeichert, geschrieben und verifiziert. Nach dem Auftrag wird die ursprüngliche Reihenfolge auf derselben Karte wiederhergestellt, sofern keine abweichende externe Änderung erkennbar ist. Fehlende Zuordnungen oder eine nicht bestätigte Reihenfolge verhindern den Sammelstart. Eine ausstehende Wiederherstellung kann den Roboter bis zur erneuten Auswahl der ursprünglichen Karte blockieren. DODENA erzwingt keine zusätzliche Moppwäsche; tatsächliche Wäsche und physische Reihenfolge hängen von Dreame ab.
 
 ## Sichere Wiederherstellung ungeklärter Sammelaufträge
@@ -397,7 +397,9 @@ Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfiguriere
 
 Die Freigabekriterien sind **ODER**-verknüpft: Mindestanzahl, konfigurierte Mindestfläche der wartenden Räume, abgelaufene Wartefrist oder zugelassener dringender Auftrag. Die Wartefrist ist ein Freigabekriterium, keine garantierte Startzeit: Automatisch wird nur XX:30 geprüft, eine volle Stunde nach Fristablauf ist daher möglich; belegte Roboter, Obergrenzen, ausstehende Bestätigung oder Fehler können weiter verzögern. Überfällige Räume haben Vorrang, danach dringende und anschließend die frühesten Fristen. Die Obergrenze gilt für die gesamte tatsächlich ausgewählte Segmentliste. Ein nicht versendeter Raum bleibt in der Warteschlange. Die Mindestfläche bezieht sich auf die wartenden Räume vor Anwendung der Obergrenze, nicht auf eine garantierte gereinigte Fläche.
 
-Vorausschau berücksichtigt nur das allgemeine Intervall, keine getrennten Saug-/Wischintervalle. Sie ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
+Bei aktiviertem automatischem Dreame-Moppwechsel gelten die Freigabekriterien je Moppart. Ein Auftrag wird auch unter der Mindestanzahl freigegeben, sobald bis zur ersten Wartefrist in dieser Gruppe kein weiterer Raum mit derselben Moppart an einem erlaubten Sammeltermin hinzukommen kann. Fälligkeit, Startzeitfenster und Wiederholungswartezeiten fließen in diese Prüfung ein. Ein offener Raum mit Mopp A und zwei offene Räume mit Mopp B ergeben einen Einzelraumauftrag für A und einen Sammelauftrag für B. Die Aufträge laufen nacheinander. Reine Saugaufträge werden separat gesammelt. Ist eine Moppzuordnung auf der aktiven Karte nicht lesbar, bleibt der betroffene Raum wartend.
+
+Vorausschau berücksichtigt nur das allgemeine Intervall, keine getrennten Saug-/Wischintervalle. Sie ergänzt **nur einen bereits freigegebenen Auftrag** um zugeordnete, demnächst fällige Räume mit bestätigter früherer Reinigung und ohne spätere Stornierung. Bei getrennten Moppaufträgen muss die Moppart übereinstimmen. Sie erzeugt keinen eigenständigen Start. Bei abgebrochenem Versand vor dem eigentlichen Befehl werden vorgezogene Räume zurückgesetzt. Nach einem tatsächlich versuchten Befehl gelten sie als reguläre Aufträge und können bei fehlgeschlagener Reinigung erneut eingeplant werden. Das kann bei großem Vorlauf zu häufigeren Raumreinigungen führen.
 
 Beispiel: Küche 08:05, Bad 08:50, Esszimmer 09:40 → ein Befehl um 10:30, sofern keine frühere Freigabe und der Roboter bereit ist. Aufträge für andere Roboter zählen nicht dazu. Wiederholte Anforderungen erhöhen die Raumanzahl nicht. Eine dringende Wiederholungsanforderung stuft den vorhandenen Auftrag hoch und erhält dessen ID und Wartebeginn.
 

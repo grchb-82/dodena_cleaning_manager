@@ -60,7 +60,24 @@ class BatchPlan:
     reason: str = 'collecting'
 
 
-def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
+def collection_deadline(job, config, policy):
+    requested = datetime.fromisoformat(model.waiting_since(job))
+    override = integer(config.get('max_wait_hours', 0), 0, 720)
+    return requested + timedelta(hours=override or policy['max_wait_hours'])
+
+
+def priority(state, rooms, key, current, policy):
+    job = state['rooms'][key]['pending']
+    requested = datetime.fromisoformat(model.waiting_since(job))
+    deadline = collection_deadline(job, rooms[key], policy)
+    urgent = policy['allow_urgent'] and job.get('urgent', False)
+    expired = current >= deadline
+    # Already overdue work precedes new urgent requests, preventing starvation.
+    return (not expired, not urgent if not expired else False, deadline, requested, key)
+
+
+def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False,
+               early_keys=None, release_without_more_rooms=False):
     """Gate a batch using actual pending work; optional early rooms fill spare capacity.
 
     This function never mutates the queue. A deadline is a release criterion,
@@ -77,17 +94,7 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
         return BatchPlan(tuple(keys[:policy['max_rooms'] or len(keys)]), reason='disabled')
     current = datetime.fromisoformat(now)
 
-    def priority(key):
-        job = state['rooms'][key]['pending']
-        requested = datetime.fromisoformat(model.waiting_since(job))
-        override = integer(rooms[key].get('max_wait_hours', 0), 0, 720)
-        deadline = requested + timedelta(hours=override or policy['max_wait_hours'])
-        urgent = policy['allow_urgent'] and job.get('urgent', False)
-        expired = current >= deadline
-        # Already overdue work precedes new urgent requests, preventing starvation.
-        return (not expired, not urgent if not expired else False, deadline, requested, key)
-
-    priorities = {key: priority(key) for key in keys}
+    priorities = {key: priority(state, rooms, key, current, policy) for key in keys}
     ordered = sorted(keys, key=priorities.__getitem__)
     area = sum(integer(rooms[key].get('area', 0), 0, 10000) for key in ordered)
     if any(not priorities[key][0] for key in ordered):
@@ -100,6 +107,8 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
         reason = 'rooms'
     elif policy['min_area'] and area >= policy['min_area']:
         reason = 'area'
+    elif release_without_more_rooms:
+        reason = 'no_more_rooms_for_mop'
     else:
         return BatchPlan(())
 
@@ -108,7 +117,8 @@ def plan_batch(state, rooms, robot, keys, now, policies, *, manual=False):
     early = []
     if policy['lookahead_hours'] and len(selected) < limit:
         future = (current + timedelta(hours=policy['lookahead_hours'])).isoformat()
-        for key, config in rooms.items():
+        for key in rooms if early_keys is None else early_keys:
+            config = rooms[key]
             if config['vacuum'] != robot or config['segment'] <= 0:
                 continue
             room = state['rooms'][key]

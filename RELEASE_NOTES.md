@@ -1,15 +1,15 @@
-# DODENA Cleaning Manager v0.1.22
+# DODENA Cleaning Manager v0.1.23
 
 ## Fixes
 
-- Recognize Dreame mop installation and removal when Home Assistant reports the vacuum as idle. Wait for the mop change to finish before accepting a cleaning completion, releasing a reservation, or issuing another robot command.
-- Keep unresolved rooms reserved when a correlated run advances the cleaning counter and its history or room results are still pending. Reconcile matching results when they arrive, including after a Home Assistant restart.
+- Keep rooms with different Dreame mop assignments out of the same cleaning command. Leave rooms with unavailable assignments queued and check the selected rooms again before dispatch.
 
-## Home Assistant
+## New behavior
 
-- Show mop changes as station activity and identify a stalled mop-change status in completion reviews.
-- Use the dashboard example to display the Dreame live map and enable the cleaning path.
+- Collect rooms separately for each mop type when automatic mop changing is enabled. A single room can form its own batch.
+- Release a group at an eligible check when no room with the same mop can join before the group's first collection deadline. The forecast considers due dates, compatible start windows and retry delays.
+- Apply room-count and area thresholds, batch caps and eligible lookahead rooms to each mop group. Collect vacuum-only requests separately on multi-mop robots.
 
 ## Upgrade
 
-Install version 0.1.22 and restart Home Assistant. To resolve a reserved run manually, verify the rooms in the Dreame cleaning history before recording their outcomes.
+Install v0.1.23 and restart Home Assistant. Review room mop assignments on the active Dreame map. Automatic batches are considered at the regular hourly dispatch check at :30.

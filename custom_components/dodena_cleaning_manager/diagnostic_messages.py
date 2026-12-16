@@ -4,6 +4,7 @@ from .completion import MOP_CHANGE_WAIT
 
 
 GERMAN = {
+    'mop_assignment_unavailable': 'Moppart oder aktive Dreame-Karte für den Raum ist nicht verfügbar.',
     'mop_sequence_not_confirmed': 'Mopp-Reinigungsreihenfolge konnte nicht sicher bestätigt werden.',
     'immediate_interruption_failed': 'Abbruch oder Rückkehr zur Station nicht bestätigt. Sofortauftrag bleibt vorgemerkt.',
     'profile_preparation_failed': 'Raumprofil konnte nicht vorbereitet werden.',
