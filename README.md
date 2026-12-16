@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.21 – Reinigungsabschluss, Wiederanlauf und HA-Kompatibilität (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.22 – Moppwechsel und verspätete Reinigungsabschlüsse (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.21 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.21`, Typ: **JavaScript-Modul**.
+1. Version 0.1.22 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.22`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -28,11 +28,26 @@ sort: urgency
 
 Die Ressource wird über die offizielle HTTP-Static-Path-Schnittstelle bereitgestellt. Die Dashboard-Ressourcen werden nicht automatisch bearbeitet. Bei Aktualisierungen die Versionsangabe in der Ressourcen-URL ändern und den Browser neu laden. Falls die Karte nicht gefunden wird, zuerst den HA-Neustart, die Ressourcen-URL und den Planungssensor prüfen.
 
-## Reinigungsabschluss und Wiederanlauf (v0.1.21)
+### Dreame-Live-Karte mit Fahrspur
+
+Die folgende manuelle Karte lässt sich neben der Reinigungsplanung einfügen. Die Kamera-ID durch die eigene Live-Kamera ersetzen.
+
+```yaml
+type: picture-entity
+entity: camera.robot_map
+name: Reinigungsroute
+show_state: false
+```
+
+In den Dreame-Integrationsoptionen unter **Versteckte Kartenobjekte** den Eintrag **Pfad** abwählen, falls er ausgewählt ist. Während einer Reinigung liefert die Kamera mit dem Suffix `_map` die aktuelle Karte. Die Kameras mit `_map_1` bis `_map_4` zeigen gespeicherte Grundrisse. Fahrspuren früherer Aufträge erscheinen im [Dreame-Reinigungsverlauf](https://dv.tasshack.com/de/guide/map-support/history).
+
+## Reinigungsabschluss und Wiederanlauf
 
 Nach einem HA-Neustart wartet der Abschlussabgleich bis Home Assistant vollständig gestartet ist und anschließend 90 Sekunden auf die Wiederherstellung der Telemetrie. Gespeicherte, bestätigte Segmentbefehle behalten ihre Nachweise; ein fehlender Startnachweis darf nur durch einen neuen eindeutigen Start oder ein passendes Abschlussereignis ergänzt werden. Frischer Verlauf, Karte und Reinigungszähler bleiben erforderlich. Verspätete explizite Segmentergebnisse werden auch bei bereits leerer aktiver Raumliste berücksichtigt. Aktuelle Roboter- oder Stationsfehler werden vom Unterbrechungsgrund des Verlaufs unterschieden.
 
-Ungeklärte Aufträge werden erst nach fünf Minuten fortlaufender sicherer Dock-Beobachtung ohne Fortschritt der Abschlussdaten wieder freigegeben (zusätzlich muss der Auftrag mindestens 15 Minuten alt sein). Normale Wartephasen sind keine Abschlussfehler. Bei zehn Minuten unverändert fehlenden Abschlussdaten im terminalen Zustand wird ein gesonderter Hinweis ausgegeben; laufende Moppwäsche und Staubentleerung zählen nicht dazu. Ein nicht nachweisbarer Abschluss bleibt unbestätigt; er wird nicht als Reinigung verbucht. Unterbrochene Tankbeobachtungen werden nicht als Kalibrierung verwendet.
+Ein gemeldeter Moppwechsel erscheint als Stationsaktivität, auch wenn Home Assistant den Roboter als `idle` anzeigt. Nach einem passenden Start und einem neuen Reinigungszähler wartet der Manager auf den Verlauf. Fehlen dort eindeutige Ergebnisse für einzelne Räume, bleiben die betreffenden Räume bis zu passenden Abschlussdaten oder einer manuellen Auflösung reserviert.
+
+Für Aufträge ohne einen solchen Abschlussnachweis setzt die automatische Freigabe mindestens fünf Minuten fortlaufende sichere Dock-Beobachtung und ein Auftragsalter von mindestens 15 Minuten voraus. Zehn Minuten ohne Fortschritt bei der Abschlussprüfung oder in derselben Moppwechselphase können zu einer Warnung führen. Unterbrochene Tankbeobachtungen werden nicht als Kalibrierung verwendet.
 
 ## Raumlernen und Ressourcen (v0.1.20)
 
@@ -86,7 +101,7 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 ## Sichere Wiederherstellung ungeklärter Sammelaufträge
 
 - Eine vollständige, passende Segmentliste muss zu Beginn beobachtet werden. Danach dürfen aktive Segmentlisten kleiner werden. Fehlende Segmente beweisen keine Reinigung; Ergebnisse aus Teillisten werden nicht als positiver Nachweis übernommen. Fremde Segmente und widersprüchliche Abschlussdaten bleiben Fehler. Blockierte Raum-IDs werden sowohl als Ganzzahlen als auch als numerische Zeichenketten akzeptiert; doppelte IDs werden abgewiesen.
-- Wenn ein gesendeter oder ungewisser Auftrag nicht abschließend zugeordnet werden kann, wird er nach mindestens 15 Minuten seit Versand/Reservierung und mindestens fünf Minuten wiederholt bestätigter Stationsruhe ohne Fortschritt der Abschlussdaten freigegeben. Dazu sind `docked`, `task_status=completed`, eine gültige Karte, ein gültiger Reinigungszähler, verfügbare Historie, kein Roboterfehler, keine Moppwäsche/Staubentleerung und alle relevanten Dreame-Aktivitätsflags ausdrücklich `false` erforderlich. Trocknung der Station allein ist zulässig. Karten-/Zählerwechsel, Beobachtungslücken über 90 Sekunden, widersprüchliche Daten oder Neustarts beginnen die Ruheprüfung neu. Diese Freigabe ist ausschließlich aus lokalen HA-Zuständen abgeleitet, keine direkte physische Messung.
+- Wenn ein gesendeter oder ungewisser Auftrag nicht abschließend zugeordnet werden kann, wird er nach mindestens 15 Minuten seit Versand/Reservierung und mindestens fünf Minuten wiederholt bestätigter Stationsruhe ohne Fortschritt der Abschlussdaten freigegeben. Ist ein beobachteter Lauf mit neuem Reinigungszähler bereits zur Prüfung verspäteter Abschlussdaten vorgemerkt, bleibt er reserviert. Zur automatischen Freigabe sind `docked`, `task_status=completed`, eine gültige Karte, ein gültiger Reinigungszähler, verfügbare Historie, kein Roboterfehler, keine Moppwäsche, kein Moppwechsel, keine Staubentleerung und alle relevanten Dreame-Aktivitätsflags ausdrücklich `false` erforderlich. Trocknung der Station allein ist zulässig. Karten-/Zählerwechsel, Beobachtungslücken über 90 Sekunden, widersprüchliche Daten oder Neustarts beginnen die Ruheprüfung neu. Diese Freigabe ist ausschließlich aus lokalen HA-Zuständen abgeleitet, keine direkte physische Messung.
 - Bereits bestätigte Raumergebnisse bleiben verbucht. Alle übrigen Räume werden als **Abschluss nicht nachweisbar** (`completion_unconfirmed`, Quelle `recovery`) mit ursprünglichem Auftrag und bisheriger Wartezeit zurückgestellt. Sie erhalten die konfigurierte Wiederholungswartezeit (Standard 120 Minuten). Die Freigabe erzeugt keinen Reinigungsbefehl und keinen falschen Erfolgszeitstempel. Andere wartende Räume werden bei der nächsten regulären Prüfung XX:30 nach den normalen Versandregeln berücksichtigt. Unklare Verbrauchszyklen werden von der Kalibrierung ausgeschlossen; ältere Lernstichproben und Wartungshistorien werden nicht gelöscht.
 - Bei fehlender eindeutiger Stations- oder Aufgabeninformation bleibt der Roboter reserviert. In diesem Fall ist weiterhin eine manuelle Auflösung nach Prüfung des tatsächlichen Zustands möglich. Wiederholte unbestätigte Aufträge können erneute Reinigungen verursachen; bei anhaltenden Problemen die automatische Steuerung ausschalten und Diagnose prüfen.
 - Am zentralen Gerät zeigt der zusätzliche Sensor **Ungeklärte Räume** die zur Prüfung reservierten Räume. Die Zustände „Laufende Räume“ und „Laufende Sammelaufträge“ zählen diese nicht mehr als laufend; gesendete/vorbereitete Aufträge können auch auf Bestätigung warten. `review_rooms` und `review_count` stehen in der Warteliste, `reserved_rooms`/`reserved_count` umfassen alle Reservierungen. `batches` enthält weiterhin die vollständigen Reservierungen. Der raumbezogene Binärsensor „Auftrag läuft“ bleibt ein Reservierungsindikator und ist kein physischer Bewegungssensor. Automationen, die eine Reservierung anhand der zentralen Anzahl prüfen, müssen `reserved_count` verwenden.

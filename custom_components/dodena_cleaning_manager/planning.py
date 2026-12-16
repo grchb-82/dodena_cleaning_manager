@@ -1,6 +1,7 @@
 """Read-only, language-independent timeline data for the Lovelace card."""
 from datetime import timedelta
 from . import due_forecast, model, room_learning, resource_config as rc, detergents
+from .completion import MOP_CHANGE_WAIT, informational_wait
 from .queue_overview import review_required
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -9,13 +10,12 @@ STATION_WAIT = 'waiting_for_terminal_idle'
 
 def station_wait(batch):
     """Only a positively classified normal wait, not an ambiguous reservation."""
-    evidence = batch.get('evidence') or {}
-    return (batch.get('status') == 'sent' and not evidence.get('invalid')
-            and not review_required(batch) and evidence.get('review') == STATION_WAIT)
+    return (informational_wait(batch) and not review_required(batch)
+            and batch['evidence']['review'] in (STATION_WAIT, MOP_CHANGE_WAIT))
 
 
 def station_waits(state):
-    return {robot: {'code': STATION_WAIT,
+    return {robot: {'code': batch['evidence']['review'],
                     'rooms': [key for key in batch['jobs'] if key not in batch.get('settled', {})]}
             for robot, batch in state['active'].items()
             if station_wait(batch) and robot not in state.get('interruptions', {})}

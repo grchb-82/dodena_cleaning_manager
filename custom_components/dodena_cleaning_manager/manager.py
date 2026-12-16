@@ -307,6 +307,8 @@ class Manager:
             robot_state = self.hass.states.get(robot)
             if not robot_state or robot_state.state not in ('docked', 'idle'):
                 raise HomeAssistantError('Robot must be idle or docked before resolving a batch')
+            if completion.mop_change_phase(self.telemetry(robot)) is not None:
+                raise HomeAssistantError('Wait for the Dreame mop change before resolving a batch')
             state = deepcopy(self.state)
             try:
                 batch = state['active'].get(robot)
@@ -486,7 +488,7 @@ class Manager:
                     if previous_issue.get('batch_id') == batch['id']:
                         state['completion_errors'].pop(robot, None)
                     continue
-                if (completion.terminal_state(snapshot) and
+                if stalled or (completion.terminal_state(snapshot) and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
                     code = 'completion_telemetry_stalled' if stalled else (review or 'dispatch_uncertain')
@@ -608,7 +610,7 @@ class Manager:
         if snapshot is not None:
             # Keep diagnostics bounded; never dump the full history or map.
             detail = {}
-            for key in ('state', 'task_status', 'error', 'wash_status', 'empty_status', 'count'):
+            for key in ('state', 'robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'count'):
                 value = snapshot.get(key)
                 if (type(value) is bool or type(value) is int and 0 <= value <= 10**12
                         or isinstance(value, str) and len(value) <= 80):

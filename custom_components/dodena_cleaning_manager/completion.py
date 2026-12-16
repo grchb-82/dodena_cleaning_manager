@@ -10,10 +10,13 @@ BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
               'returning_to_empty_paused', 'segment_cleaning', 'zone_cleaning',
               'spot_cleaning', 'mapping', 'cruising', 'shortcut_task')
 WASH_ACTIVE = ('washing', 'paused', 'clean_add_water')
+MOP_CHANGE_STATES = ('changing_mop', 'installing_mop', 'uninstalling_mop')
+MOP_CHANGE_WAIT = 'waiting_for_mop_change'
 STARTUP_GRACE_SECONDS = 90
 WAIT_REVIEWS = frozenset(('recovery_pending', 'waiting_for_telemetry',
                           'waiting_for_fresh_history', 'waiting_for_completed_task_status',
-                          'waiting_for_terminal_idle', 'waiting_for_cleaning_count'))
+                          'waiting_for_terminal_idle', 'waiting_for_cleaning_count',
+                          MOP_CHANGE_WAIT))
 
 
 def history_interrupted(row):
@@ -82,8 +85,21 @@ def terminal_state(snapshot):
              and snapshot.get('wash_status') == 'drying'))
 
 
+def mop_change_phase(snapshot):
+    """The vacuum entity can report idle during a Dreame mop change."""
+    state = snapshot.get('robot_state')
+    if state in MOP_CHANGE_STATES:
+        return state
+    if (state is None and snapshot.get('state') == 'idle'
+            and snapshot.get('task_status') in ('room_cleaning', 'segment_cleaning')
+            and snapshot.get('task_type') == 'changing_mop'):
+        return 'changing_mop'
+    return None
+
+
 def terminal_busy(snapshot):
-    return (any(snapshot.get(key) is not None and snapshot[key] is not False for key in BUSY_FLAGS)
+    return (mop_change_phase(snapshot) is not None
+            or any(snapshot.get(key) is not None and snapshot[key] is not False for key in BUSY_FLAGS)
             or snapshot.get('wash_status') in WASH_ACTIVE
             or snapshot.get('empty_status') == 'active')
 
@@ -363,6 +379,10 @@ def evaluate(batch, snapshot, now=None):
             or count not in (evidence['count'], evidence['count'] + 1)):
         evidence.update(invalid=True, review='map_counter_or_availability_changed')
         return None
+    if mop_change_phase(snapshot) is not None:
+        evidence.pop('terminal_idle_at', None)
+        evidence['review'] = MOP_CHANGE_WAIT
+        return None
     task = snapshot.get('task_status')
     non_room_tasks = ('zone_cleaning', 'zone_cleaning_paused', 'zone_mopping_paused',
                       'zone_docking_paused', 'spot_cleaning', 'spot_cleaning_paused',
@@ -440,6 +460,10 @@ def evaluate(batch, snapshot, now=None):
             evidence.update(invalid=True, review='ambiguous_history')
         else:
             evidence['review'] = 'waiting_for_fresh_history'
+            # A matched run with a new counter may already be finished.
+            if (evidence['matched'] and recorded_segment_command(batch)
+                    and snapshot.get('error') == 'no_error'):
+                evidence['awaiting_late_room_evidence'] = True
         return None
     row = rows[0]
     observed = aware_time(now)
@@ -559,6 +583,8 @@ def evaluate(batch, snapshot, now=None):
     # A globally aborted run can be retried if every room is explicitly failed.
     if successful | failed != requested or (successful and not row['completed']):
         evidence['review'] = 'insufficient_room_evidence'
+        if row['completed'] is True and recorded_segment_command(batch):
+            evidence['awaiting_late_room_evidence'] = True
         return None
     if now is not None:
         evidence['confirmation_at'] = confirmation_time(snapshot, row, now,

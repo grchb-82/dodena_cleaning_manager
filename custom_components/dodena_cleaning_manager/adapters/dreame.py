@@ -1,7 +1,7 @@
 """Dreame segment cleaning through the existing integration."""
 from homeassistant.helpers import entity_registry as er
 from ..resource_config import MATERIALS
-from ..completion import BUSY_FLAGS
+from ..completion import BUSY_FLAGS, mop_change_phase
 from ..model import MODE_TASKS
 
 
@@ -13,7 +13,7 @@ class DreameAdapter:
     def __init__(self, hass):
         self.hass = hass
 
-    def readiness_issue(self, robot):
+    def readiness_issue(self, robot, *, snapshot=None):
         entry = er.async_get(self.hass).async_get(robot)
         state = self.hass.states.get(robot)
         if not entry or entry.platform != 'dreame_vacuum':
@@ -24,15 +24,19 @@ class DreameAdapter:
             return f'Robot state: {state.state}; expected docked or idle'
         if not self.hass.services.has_service('dreame_vacuum', 'vacuum_clean_segment'):
             return 'Missing action: dreame_vacuum.vacuum_clean_segment'
+        if snapshot is None:
+            snapshot = self.telemetry(robot)
+        if mop_change_phase(snapshot) is not None:
+            return 'Dreame mop change in progress'
         return None
 
     def ready(self, robot):
         return self.readiness_issue(robot) is None
 
     def immediate_ready(self, robot):
-        if not self.ready(robot):
-            return False
         snapshot = self.telemetry(robot)
+        if self.readiness_issue(robot, snapshot=snapshot) is not None:
+            return False
         return (snapshot.get('error') == 'no_error'
                 and snapshot.get('task_status') == 'completed'
                 and all(snapshot.get(flag) in (None, False) for flag in BUSY_FLAGS)
@@ -94,6 +98,7 @@ class DreameAdapter:
         # Query via entity registry; no calls to the robot or its cloud.
         entries = er.async_entries_for_device(registry, entry.device_id)
         fields = {'cleaning_count': 'count', 'cleaning_history': 'history',
+                  'state': 'robot_state', 'task_type': 'task_type',
                   'task_status': 'task_status', 'error': 'error', 'battery_level': 'battery',
                   'cleaned_area': 'cleaned_area', 'cleaning_time': 'cleaning_time',
                   'current_room': 'current_segment',
@@ -134,9 +139,11 @@ class DreameAdapter:
                 keys = [k for k in keys if k not in ('cleaned_area', 'cleaning_time')
                         or not any(name.endswith('_' + prefix + '_' + k)
                                    for name in (suffix, unique) for prefix in ('total', 'last', 'previous'))]
+                if suffix != robot.split('.', 1)[1] + '_state':
+                    keys = [k for k in keys if k != 'state']
             if domain != 'sensor':
                 keys = [k for k in keys if k not in ('cleaning_count', 'cleaning_history', 'task_status',
-                                                     'error', 'battery_level')]
+                                                     'state', 'task_type', 'error', 'battery_level')]
             keys = [k for k in keys if (k not in resource_fields or domain == 'sensor')
                     and (k not in resource_switches or domain == 'switch')
                     and (k not in learning_fields or k in ('cleaning_mode', 'customized_cleaning') or domain == 'sensor')]
@@ -195,7 +202,7 @@ class DreameAdapter:
                     if source == 'cleaning_count' and type(value) is not int:
                         continue
                     snapshot[target] = value
-        for key in ('task_status', 'error', 'wash_status', 'empty_status', 'clean_water',
+        for key in ('robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'clean_water',
                     'dirty_water', 'low_water_warning', 'cleaning_mode', 'customized_cleaning'):
             if key in snapshot:
                 snapshot[key] = state_key(snapshot[key])

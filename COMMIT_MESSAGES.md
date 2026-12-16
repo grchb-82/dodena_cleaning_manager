@@ -1,14 +1,10 @@
 # Commit Title
 
-Fix cleaning completion recovery and DeviceInfo compatibility
+Handle Dreame mop changes and delayed cleaning results
 
 # Commit Notes
 
-- Reconcile persisted cleaning commands after Home Assistant startup and a telemetry stabilization period.
-- Recognize late explicit segment results using fresh history, matching room evidence and the cleaning counter.
-- Distinguish current robot or station errors from interrupted cleaning history and normalize explicit no-interruption markers consistently.
-- Extend continuous dock recovery to five minutes, reset it on new history or review progress, and keep normal waits out of the error channel.
-- Escalate persistent terminal telemetry waits without releasing uncertain jobs or creating false successful cleaning records.
-- Add bounded completion telemetry and recovery diagnostics.
-- Construct resource device information using DeviceInfo and retain existing device identifiers.
-- Release version 0.1.21.
+- Treat Dreame mop installation and removal as active station phases and guard robot commands during those phases.
+- Keep unresolved rooms reserved when a matched run advances the cleaning counter before complete results arrive.
+- Surface stalled mop changes and pending room evidence in Home Assistant.
+- Document the Lovelace live map and path setting. Bump the integration to 0.1.22.

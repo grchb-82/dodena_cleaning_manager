@@ -97,6 +97,7 @@ def dock_confirmed(marker, snapshot, now):
 def safe_to_stop(snapshot):
     """Never abort mapping, cruising, station motion or a faulted robot."""
     return (snapshot.get('state') in ('cleaning', 'paused')
+            and completion.mop_change_phase(snapshot) is None
             and snapshot.get('error') == 'no_error'
             and snapshot.get('docked') is False
             and all(snapshot.get(flag) is False for flag in STATION_FLAGS)
@@ -108,6 +109,7 @@ def safe_to_stop(snapshot):
 
 def safe_to_return(snapshot):
     return (snapshot.get('state') == 'idle' and snapshot.get('docked') is False
+            and completion.mop_change_phase(snapshot) is None
             and snapshot.get('error') == 'no_error'
             and snapshot.get('task_status') == 'completed'
             and all(snapshot.get(flag) is False for flag in completion.BUSY_FLAGS)

@@ -2,8 +2,7 @@
 import math
 
 from . import room_config
-from .batch_recovery import BUSY_FLAGS
-from .completion import history_entries, history_interrupted, segment_set
+from .completion import BUSY_FLAGS, history_entries, history_interrupted, segment_set
 
 
 def scalar(value):
@@ -27,14 +26,14 @@ async def async_get_config_entry_diagnostics(hass, entry):
         batch = manager.state['active'].get(robot, {})
         evidence = batch.get('evidence') or {}
         row = {'robot': index, 'telemetry': {key: scalar(snapshot.get(key)) for key in
-                ('state', 'map_id', 'count', 'task_status', 'error', 'wash_status',
+                ('state', 'robot_state', 'task_type', 'map_id', 'count', 'task_status', 'error', 'wash_status',
                  'empty_status', 'docked', 'current_segment', 'cleaned_area', 'cleaning_time',
                  'cleaning_mode', 'customized_cleaning', *BUSY_FLAGS)},
                'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status', 'resumed_at')},
                'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
                'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
                'evidence': {key: scalar(evidence.get(key)) for key in ('map_id', 'count', 'history_at',
-                       'matched', 'invalid', 'review')},
+                       'matched', 'invalid', 'review', 'awaiting_late_room_evidence')},
                'history': []}
         for key in ('completed', 'skipped', 'observed_segments'):
             values = segment_set(evidence.get(key))
@@ -47,7 +46,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
         marker = batch.get('recovery_dock') or {}
         row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count', 'history_at', 'review')}
         wait = batch.get('completion_wait') or {}
-        row['completion_wait'] = {key: scalar(wait.get(key)) for key in ('first', 'last', 'review', 'stalled')}
+        row['completion_wait'] = {key: scalar(wait.get(key))
+                                  for key in ('first', 'last', 'review', 'stalled', 'mop_phase')}
         issue = manager.state.get('completion_errors', {}).get(robot, {})
         row['last_completion_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at', 'recovered', 'original_code')}
         for key in ('active_segments', 'completed_segments', 'skipped_segments'):

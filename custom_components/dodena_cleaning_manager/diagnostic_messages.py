@@ -1,5 +1,8 @@
 """Readable diagnostics alongside stable machine-readable error codes."""
 
+from .completion import MOP_CHANGE_WAIT
+
+
 GERMAN = {
     'mop_sequence_not_confirmed': 'Mopp-Reinigungsreihenfolge konnte nicht sicher bestätigt werden.',
     'immediate_interruption_failed': 'Abbruch oder Rückkehr zur Station nicht bestätigt. Sofortauftrag bleibt vorgemerkt.',
@@ -37,7 +40,8 @@ GERMAN = {
     'waiting_for_telemetry': 'Warte auf verfügbare Roboterdaten.',
     'waiting_for_fresh_history': 'Warte auf einen neuen passenden Reinigungsverlauf.',
     'waiting_for_terminal_idle': 'Warte auf das Ende der Roboter- oder Stationsaktivität.',
-    'completion_telemetry_stalled': 'Abschlussdaten bleiben trotz Stationsruhe unvollständig; Auftrag bleibt reserviert.',
+    'completion_telemetry_stalled': 'Abschlussdaten ändern sich nicht. Der Auftrag bleibt reserviert.',
+    MOP_CHANGE_WAIT: 'Warte auf das Ende des Moppwechsels.',
     'waiting_for_cleaning_count': 'Warte auf den aktualisierten Reinigungszähler.',
     'waiting_for_robot_error_clear': 'Roboter oder Station meldet einen aktuellen Fehler; Verlauf noch nicht abschließend bewertet.',
     'waiting_for_completed_task_status': 'Warte auf den Abschlussstatus des Roboters.',
@@ -66,9 +70,15 @@ GERMAN = {
 def describe(issue, language):
     code = issue.get('code', '')
     detail = issue.get('detail', '')
-    if not str(language).lower().startswith('de'):
+    german = str(language).lower().startswith('de')
+    if code == 'completion_telemetry_stalled' and (issue.get('telemetry') or {}).get('review') == MOP_CHANGE_WAIT:
+        return ('Der Moppwechselstatus ändert sich nicht. Der Auftrag bleibt reserviert.' if german
+                else 'The mop-change status stopped updating. The job remains reserved.')
+    if not german:
         if code == 'completion_unconfirmed':
             return 'Cleaning completion unverified. Unconfirmed rooms were requeued.'
+        if code == 'completion_telemetry_stalled':
+            return 'Completion data stopped updating. The job remains reserved.'
         return detail or code.replace('_', ' ').capitalize()
     if code == 'profile_preparation_failed':
         if 'Enable Dreame customized cleaning' in detail:
