@@ -12,11 +12,12 @@ BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
 WASH_ACTIVE = ('washing', 'paused', 'clean_add_water')
 MOP_CHANGE_STATES = ('changing_mop', 'installing_mop', 'uninstalling_mop')
 MOP_CHANGE_WAIT = 'waiting_for_mop_change'
+RECHARGE_WAIT = 'waiting_for_recharge'
 STARTUP_GRACE_SECONDS = 90
 WAIT_REVIEWS = frozenset(('recovery_pending', 'waiting_for_telemetry',
                           'waiting_for_fresh_history', 'waiting_for_completed_task_status',
                           'waiting_for_terminal_idle', 'waiting_for_cleaning_count',
-                          MOP_CHANGE_WAIT))
+                          MOP_CHANGE_WAIT, RECHARGE_WAIT))
 
 
 def history_interrupted(row):
@@ -28,7 +29,7 @@ def history_interrupted(row):
         return False
     if isinstance(reason, str):
         return reason.strip().casefold().replace(' ', '_') not in (
-            '', 'none', 'no_error', 'no_interrupt', 'no_interruption')
+            '', 'none', 'no_error', 'no_interrupt', 'no_interruption', 'task_completed')
     return True
 
 
@@ -97,6 +98,14 @@ def mop_change_phase(snapshot):
             and snapshot.get('task_type') == 'changing_mop'):
         return 'changing_mop'
     return None
+
+
+def recharging(snapshot):
+    """Dreame may report idle during an intermediate battery recharge."""
+    return (snapshot.get('robot_state') == 'intelligent_recharging'
+            and snapshot.get('task_status') not in (None, 'completed')
+            and (snapshot.get('started') is True or snapshot.get('paused') is True
+                 or snapshot.get('segment_cleaning') is True))
 
 
 def terminal_busy(snapshot):
@@ -331,12 +340,16 @@ def event_confirms_group(batch, snapshot, row, requested, now):
 
 
 def confirmation_time(snapshot, row, now, event_at=None):
-    """Use HA's observation time of this history entry, not its start time.
+    """Prefer the validated historical end step, then HA's observation time.
 
-    Dreame's multiple_cleaning_time is not a documented end timestamp. If
-    the HA observation time is missing/unreliable, use the confirmation time.
+    Dreame's multiple_cleaning_time and history timestamp are not end times.
+    If no reliable end or observation time exists, use confirmation time.
     """
     current = aware_time(now)
+    end = row.get('cached_progress_end')
+    if (row.get('cached_history_verified') is True and current is not None
+            and type(end) in (int, float) and row['timestamp'] <= end <= current.timestamp()):
+        return datetime.fromtimestamp(end, timezone.utc).isoformat()
     event = aware_time(event_at)
     if event is not None and current is not None and row['timestamp'] <= event.timestamp() and event <= current:
         return event.astimezone(timezone.utc).isoformat()
@@ -425,6 +438,10 @@ def evaluate(batch, snapshot, now=None):
         evidence.pop('terminal_idle_at', None)
         evidence['review'] = MOP_CHANGE_WAIT
         return None
+    if recharging(snapshot):
+        evidence.pop('terminal_idle_at', None)
+        evidence['review'] = RECHARGE_WAIT
+        return None
     task = snapshot.get('task_status')
     non_room_tasks = ('zone_cleaning', 'zone_cleaning_paused', 'zone_mopping_paused',
                       'zone_docking_paused', 'spot_cleaning', 'spot_cleaning_paused',
@@ -463,12 +480,11 @@ def evaluate(batch, snapshot, now=None):
                     evidence[field] = sorted(set(evidence[field]) | values)
                 if state in ('cleaning', 'paused') and count == evidence['count']:
                     evidence['live_completed'] = sorted(set(evidence.get('live_completed', [])) | results.get('completed', set()))
-    if batch.get('status') != 'sent':
-        evidence['review'] = 'dispatch_uncertain'
-        return None
     if not terminal_state(snapshot) or count != evidence['count'] + 1:
         evidence.pop('terminal_idle_at', None)
-        if terminal_state(snapshot):
+        if batch.get('status') == 'uncertain':
+            evidence['review'] = 'dispatch_uncertain'
+        elif terminal_state(snapshot):
             evidence['review'] = 'waiting_for_cleaning_count'
         return None
     if task != 'completed' and not (snapshot.get('docked') is True
@@ -505,9 +521,8 @@ def evaluate(batch, snapshot, now=None):
             evidence.update(invalid=True, review='ambiguous_history')
         else:
             evidence['review'] = 'waiting_for_fresh_history'
-            # A matched run with a new counter may already be finished.
-            if (evidence['matched'] and recorded_segment_command(batch)
-                    and snapshot.get('error') == 'no_error'):
+            # An attempted command with a new counter may already be finished.
+            if (attempted_segment_command(batch) and snapshot.get('error') == 'no_error'):
                 evidence['awaiting_late_room_evidence'] = True
         return None
     row = rows[0]
@@ -521,12 +536,23 @@ def evaluate(batch, snapshot, now=None):
     if not room_history(row):
         evidence.update(invalid=True, review='non_room_history')
         return None
-    if not evidence['matched']:
+    from .history_evidence import cached_group
+    cache_group = cached_group(batch, snapshot, row, requested, now)
+    if batch.get('status') == 'uncertain' and not cache_group:
+        if row.get('completed') is True and attempted_segment_command(batch):
+            evidence['awaiting_late_room_evidence'] = True
+        evidence['review'] = 'dispatch_uncertain'
+        return None
+    if not evidence['matched'] and not cache_group:
         evidence['review'] = 'no_observed_matching_start'
+        if recorded_segment_command(batch) and row.get('completed') is True:
+            evidence['awaiting_late_room_evidence'] = True
         return None
     if type(row.get('completed')) is not bool:
         evidence['review'] = 'invalid_history_result'
         return None
+    if row['completed'] and not history_interrupted(row) and attempted_segment_command(batch):
+        evidence['awaiting_late_room_evidence'] = True
     if ('saved_map_id' in row and row['saved_map_id'] != evidence['map_id']
             or 'saved_map_id' not in row and 'map_id' in row and row['map_id'] != evidence['map_id']):
         evidence.update(invalid=True, review='history_map_mismatch')
@@ -565,7 +591,7 @@ def evaluate(batch, snapshot, now=None):
         note_room_conflict(evidence, snapshot, 'active_segments')
         return None
     current_coverage = set()
-    if recorded_segment_command(batch) and (snapshot.get('active_segments') in (None, [], ())
+    if attempted_segment_command(batch) and (snapshot.get('active_segments') in (None, [], ())
                                             or active == requested):
         results = checked_room_results(evidence, snapshot, requested)
         if results is None:
@@ -582,11 +608,14 @@ def evaluate(batch, snapshot, now=None):
         evidence['skipped'] = sorted(set(evidence['skipped']) | historical['skipped'])
         if historical['completed'] or historical['skipped']:
             evidence['history_room_evidence'] = True
+    if cache_group and (blocked_ids or evidence['skipped']):
+        cache_group = False  # never override explicit negative room evidence
     if evidence.get('room_conflict_pending'):
         historical_coverage = (historical['completed'] | historical['skipped']) if historical else set()
         if not (current_coverage | blocked_ids == requested
                 or historical_coverage | blocked_ids == requested
                 or (segment_set(evidence.get('live_completed')) or set()) | blocked_ids | set(evidence['skipped']) == requested
+                or cache_group
                 or event_confirms_group(batch, snapshot, row, requested, now)):
             evidence['review'] = 'unexpected_room_result'
             return None
@@ -598,6 +627,17 @@ def evaluate(batch, snapshot, now=None):
         # A current station/robot error is not proof that the historical
         # cleaning was interrupted. Wait for a coherent error-free snapshot.
         evidence['review'] = 'waiting_for_robot_error_clear'
+        return None
+    if cache_group:
+        from .history_evidence import apply_profiles
+        apply_profiles(batch, row)
+        promote_delivery(batch, evidence)
+        evidence['matched'] = True
+        evidence['completed'] = sorted(requested)
+        evidence['history_room_evidence'] = True
+        evidence['confirmation_source'] = 'cached_dreame_history'
+    elif batch.get('status') != 'sent' or not evidence['matched']:
+        evidence['review'] = 'dispatch_uncertain' if batch.get('status') != 'sent' else 'no_observed_matching_start'
         return None
     failed = blocked_ids | set(evidence['skipped'])
     group_event = event_confirms_group(batch, snapshot, row, requested, now)

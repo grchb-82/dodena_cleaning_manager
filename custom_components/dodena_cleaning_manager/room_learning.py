@@ -67,6 +67,11 @@ def record(state, configs, robot, batch, snapshot, successful, now):
     except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
         # Optional estimates must never discard verified direct measurements.
         pass
+    from . import map_learning
+    try:
+        map_learning.record(state, configs, robot, batch, row, area)
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
+        pass  # optional estimates must not suppress direct measurements
     values, source = attributed_measures(batch, area, minutes)
     if not values:
         return 'unattributed_batch'
@@ -137,7 +142,16 @@ def summary(room, config, *, robot=None, map_id=None, segment=None):
     estimate = estimate if isinstance(estimate, dict) else {}
     estimated_area = (estimate.get('area') if not area_data and estimate.get('binding') == identity(robot, map_id, segment)
                       and estimate.get('profile') == desired and measure(estimate.get('area'), 'm²') is not None else None)
-    return {'area_estimate': estimated_area, 'estimate_samples': estimate.get('observations') if estimated_area is not None else 0,
+    estimate_samples = estimate.get('observations') if estimated_area is not None else 0
+    direct = [item['area'] for item in area_data]
+    consistent = len(direct) >= 2 and max(direct)-min(direct) <= max(1.0, 0.2*median(direct))
+    quality = ('learned' if consistent else 'measured') if area_data else ('calibrated' if estimated_area is not None else None)
+    if not area_data and estimated_area is None:
+        from .map_learning import calibrated
+        estimated_area, estimate_samples = calibrated(room, identity(robot, map_id, segment), desired)
+        if estimated_area is not None:
+            quality = 'calibrated'
+    return {'area_estimate': estimated_area, 'estimate_samples': estimate_samples, 'area_quality': quality,
             'area': round(median(item['area'] for item in area_data), 2) if area_data else None,
             'minutes': durations.get(mode), 'durations': durations,
             'samples': len(area_data), 'last_sample': area_data[-1]['at'] if area_data else None,

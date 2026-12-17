@@ -4,8 +4,8 @@ Recovery is not completion evidence. Unknown rooms become retryable failures;
 settled outcomes are immutable. Never dispatch or attribute resource usage here.
 """
 from .completion import (
-    BUSY_FLAGS, WASH_ACTIVE, aware_time, history_entries, informational_wait,
-    mop_change_phase, recorded_segment_command, startup_pending, terminal_state,
+    BUSY_FLAGS, WASH_ACTIVE, attempted_segment_command, aware_time, history_entries, informational_wait,
+    mop_change_phase, recharging, startup_pending, terminal_state,
 )
 
 MIN_AGE_SECONDS = 15 * 60
@@ -44,7 +44,7 @@ def observe(batch, snapshot, now):
     evidence = batch.get('evidence')
     awaiting_late_evidence = (isinstance(evidence, dict)
                               and evidence.get('awaiting_late_room_evidence') is True
-                              and recorded_segment_command(batch))
+                              and attempted_segment_command(batch))
     if (batch.get('status') not in ('sent', 'uncertain') or not old_enough(batch, now)
             or startup_pending(batch, now) or not safely_docked(snapshot)):
         batch.pop('recovery_dock', None)
@@ -71,7 +71,7 @@ def stalled_wait(batch, snapshot, now):
     """Escalate stalled mop changes and terminal waits without releasing work."""
     current = aware_time(now)
     mop_phase = mop_change_phase(snapshot)
-    watching_terminal = (terminal_state(snapshot) and snapshot.get('wash_status') not in WASH_ACTIVE
+    watching_terminal = (not recharging(snapshot) and terminal_state(snapshot) and snapshot.get('wash_status') not in WASH_ACTIVE
                          and snapshot.get('empty_status') != 'active')
     if (current is None or startup_pending(batch, now) or not old_enough(batch, now)
             or not informational_wait(batch) or (mop_phase is None and not watching_terminal)):

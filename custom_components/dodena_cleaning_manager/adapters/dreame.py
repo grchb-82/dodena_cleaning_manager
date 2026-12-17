@@ -3,6 +3,7 @@ from homeassistant.helpers import entity_registry as er
 from ..resource_config import MATERIALS
 from ..completion import BUSY_FLAGS, mop_change_phase
 from ..model import MODE_TASKS
+from .dreame_history import CachedHistory
 
 
 def state_key(value):
@@ -12,6 +13,7 @@ def state_key(value):
 class DreameAdapter:
     def __init__(self, hass):
         self.hass = hass
+        self.cached_history = CachedHistory(hass)
 
     def readiness_issue(self, robot, *, snapshot=None):
         entry = er.async_get(self.hass).async_get(robot)
@@ -219,4 +221,12 @@ class DreameAdapter:
                 snapshot['wash_status'] = 'drying'
             elif all(attrs.get(key) is False for key in ('washing', 'washing_paused', 'drying')):
                 snapshot['wash_status'] = 'idle'
+        self.cached_history.enrich(entry, snapshot)
         return snapshot
+
+    def map_geometry(self, robot, map_id):
+        entry = er.async_get(self.hass).async_get(robot)
+        if not entry or entry.platform != 'dreame_vacuum' or not robot.startswith('vacuum.'):
+            return {}
+        return self.cached_history.geometry(entry, map_id)
+

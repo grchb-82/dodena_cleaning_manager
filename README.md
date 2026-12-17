@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.24 – Auftragswiederherstellung und adaptives Lernen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.25 – Historische Abschlussnachweise und Kartenflächen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.24 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.24`, Typ: **JavaScript-Modul**.
+1. Version 0.1.25 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.25`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -515,6 +515,17 @@ Marketplace-Struktur: https://contributors.home-assistant.io/marketplace/guides/
 
 ### Zusätzliche Verlaufs- und Wasserlernquellen ab 0.1.24
 
-Explizite Segment-Abschluss- und Stationszählerfelder im korrelierten Dreame-Verlauf werden ausgewertet, falls die installierte Dreame-Version sie im Verlaufssensor bereitstellt. Eine ausgewählte Raumliste allein ist kein Abschlussnachweis. Die stabile gespeicherte Karten-ID hat Vorrang vor der temporären Karten-ID. Es werden keine privaten Dreame-Objekte, historischen Kartenbilder oder Cloud-Endpunkte abgerufen.
+Explizite Segment-Abschluss- und Stationszählerfelder im korrelierten Dreame-Verlauf werden ausgewertet, falls die installierte Dreame-Version sie im Verlaufssensor bereitstellt. Eine ausgewählte Raumliste allein ist kein Abschlussnachweis. Die stabile gespeicherte Karten-ID hat Vorrang vor der temporären Karten-ID. Ein optionaler Adapter liest zusätzlich den lokal vorhandenen Dreame-Historienspeicher (Objektstruktur von v2.0.5). Es werden keine eigenen Cloud-Anfragen, Karten-Downloads oder Schreibzugriffe auf Dreame durchgeführt.
 
 Für Frisch- und Schmutzwasser gibt es zusätzlich einen getrennt kalibrierten Flächen-/Waschzyklus-Ansatz. Er ermöglicht Schätzungen aus der bestätigten Gesamtwischfläche und der Anzahl der Moppwäschen auch bei unbekannter Verteilung unterschiedlicher Raumfeuchtigkeit. Die bisherigen feuchtigkeitsgewichteten Kalibrierungen bleiben getrennt erhalten. Beide Ansätze benötigen vollständige bestätigte Tankzyklen; die Werte sind keine direkten Durchflussmessungen.
+
+
+### Historische Abschlussnachweise und Kartenflächen ab 0.1.25
+
+`adapters/dreame_history.py` liest die bereits von Dreame geladenen `CleaningHistory`-/`MapData`-Objekte aus dem zuständigen Konfigurationseintrag. Eine fehlende oder nicht unterstützte Objektstruktur lässt die Auswertung auf die bisherigen HA-Entitäten zurückfallen. Der Adapter fordert keine Karten an und speichert keine Kartenbilder, Cloud-Schlüssel oder Koordinaten.
+
+Ein vollständiger historischer Raumabschluss setzt den exakt korrelierten Raumauftrag, eine neue Historie, genau einen Zählerschritt, die gespeicherte Karte, die passenden ausgewählten und im Fortschritt durchlaufenen Räume sowie einen normalen, fehlerfreien Gesamtabschluss ohne übersprungene oder blockierte Räume voraus. Angeforderte Reinigungsmodi und explizite Durchgangszahlen dürfen nicht widersprechen. Die per Schritt standardmäßig falschen `completed`-Flags werden nicht als Abbruch interpretiert. Ein Start ohne passende Live-Beobachtung kann innerhalb eines begrenzten Zeitfensters auch nach einem Neustart durch die Historie bestätigt werden; nach sicherer Freigabe eines ungeklärten Auftrags erfolgt keine automatische rückwirkende Buchung. Zwischenladen wird als laufende Auftragsphase behandelt.
+
+Die Planung kennzeichnet vier Flächenqualitäten: **Kartenfläche** (geometrische Bodenpixel der gespeicherten Karte), **kalibrierte Schätzung** (vergleichbare Sammelflächen oder mit der Gesamtfläche abgeglichene historische Geometrie), **gemessen** (direkte Raumbeobachtung) und **gelernt** (mehrere konsistente direkte Raumbeobachtungen). Schätzungen werden mit `≈` gekennzeichnet und ersetzen keine direkten Messungen. Historische geometrische Anteile werden nur bei bestätigten, vergleichbaren Einzeldurchgängen skaliert; mehrfach durchlaufene oder gemischte Aufgaben werden nicht willkürlich aufgeteilt. Die Fortschrittsschritte liefern den Gesamtendzeitpunkt und Reinigungsprofile, aber keine verlässliche aktive Reinigungsdauer pro Raum.
+
+Explizite Moppwasch- und Staubentleerungszahlen aus demselben historischen Auftrag werden einmalig übernommen. Historisch bestätigte Reinigungsmodi, Durchgänge und Feuchtigkeit können die Ressourcenklassifizierung ergänzen. Ein unterbrochener Tank-Lernzyklus bleibt auch mit bekannten Waschzahlen ungültig. Verbrauchsmengen werden erst nach einem vollständigen bestätigten Tankzyklus geschätzt.

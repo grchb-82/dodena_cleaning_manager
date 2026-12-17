@@ -1,6 +1,6 @@
 """Read-only, language-independent timeline data for the Lovelace card."""
 from datetime import timedelta
-from . import due_forecast, model, room_learning, resource_config as rc, detergents
+from . import due_forecast, model, room_learning, map_learning, resource_config as rc, detergents
 from .completion import MOP_CHANGE_WAIT, informational_wait
 from .queue_overview import review_required
 
@@ -62,7 +62,7 @@ def snapshot(manager, now):
                      'activity': active.get(key), 'automatic_enabled': f['automatic_enabled'],
                      'overdue_hours': f['overdue_hours'],
                      'last_result': (room.get('last_result') or {}).get('result'),
-                     'learning': room_learning.summary(room, config)})
+                     'learning': map_learning.display_geometry(manager, config, room_learning.summary(room, config))})
     result = {'schema': SCHEMA, 'rooms': rows, 'timezone': getattr(manager.hass.config, 'time_zone', 'UTC')}
     result['observed_phases'] = {robot: dict(phase, minutes_by_phase=dict(phase['minutes_by_phase']))
                                  for robot, phase in state.get('last_observed_phases', {}).items()

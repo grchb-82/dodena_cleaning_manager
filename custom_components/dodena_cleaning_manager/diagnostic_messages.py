@@ -44,6 +44,7 @@ GERMAN = {
     'waiting_for_terminal_idle': 'Warte auf das Ende der Roboter- oder Stationsaktivität.',
     'completion_telemetry_stalled': 'Abschlussdaten ändern sich nicht. Der Auftrag bleibt reserviert.',
     MOP_CHANGE_WAIT: 'Warte auf das Ende des Moppwechsels.',
+    'waiting_for_recharge': 'Zwischenladung während eines laufenden Reinigungsauftrags.',
     'waiting_for_cleaning_count': 'Warte auf den aktualisierten Reinigungszähler.',
     'waiting_for_robot_error_clear': 'Roboter oder Station meldet einen aktuellen Fehler; Verlauf noch nicht abschließend bewertet.',
     'waiting_for_completed_task_status': 'Warte auf den Abschlussstatus des Roboters.',

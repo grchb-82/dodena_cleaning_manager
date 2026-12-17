@@ -1,14 +1,13 @@
 # Commit title
 
-Fix cleaning reconciliation, manual queue draining and adaptive learning
+Fix batch completion using cached Dreame history and map-based learning
 
 # Commit notes
 
-- Reconcile uncertain Dreame dispatches using fresh, matching observations and reject the known incompatible service signature with a bounded automatic retry delay.
-- Recheck transient segment-result conflicts while preserving explicit room outcomes and strict map, counter and history correlation.
-- Process existing manually requested jobs by mop type, bypassing regular time windows and retry delays without interrupting active runs.
-- Learn room area independently of duration and retain attributable measurements from successful batches.
-- Estimate unknown room areas from consistent, comparable one-pass batch totals and distinguish estimates from measurements.
-- Add optional explicit history room and station-count evidence and a separately calibrated aggregate water workload model.
-- Consolidate completion notifications and clarify queue, learning and maintenance diagnostics.
-- Release version 0.1.24.
+- Reconcile completed room batches against locally cached Dreame history, stable map IDs, normal completion progress and matching command evidence.
+- Recover matching cleaning outcomes after restarts and uncertain delivery, preserving explicit failures and previously settled rooms.
+- Treat intermediate battery recharging as active work and allow late history evidence within bounded recovery windows.
+- Use validated historical end timestamps, cleaning profiles, mop-wash counts and dust-emptying counts.
+- Derive separately labelled geometric and calibrated room-area estimates without replacing direct observations.
+- Expose area quality and compact cache-evidence diagnostics; fall back to public telemetry when the vendor cache is unavailable.
+- Release version 0.1.25.

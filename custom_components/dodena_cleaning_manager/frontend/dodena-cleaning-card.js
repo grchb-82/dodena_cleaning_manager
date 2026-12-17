@@ -13,7 +13,7 @@ const TEXT = {
     empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzter Versuch fehlgeschlagen',
     vacuum: 'Saugen fällig', mop: 'Wischen fällig', anchor: 'Intervallbeginn',
     forecast: 'Frühester Start = mögliche Sammelprüfung, kein fest gebuchter Termin.',
-    learning: 'Lernphase', estimatedArea: 'Geschätzte Fläche', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
+    learning: 'Lernphase', areaQuality: 'Flächenqualität', geometry: 'Kartenfläche', calibrated: 'Kalibrierte Schätzung', measured: 'Gemessen', learned: 'Gelernt', estimatedArea: 'Geschätzte Fläche', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
     samples: 'Lernmessungen', lastSample: 'Letzte Lernmessung', minutes: 'Min.',
     learningIssue: 'Lernhinweis', unverified_completion: 'Abschluss nicht bestätigt',
     missing_history: 'Passender Verlauf fehlt', unverified_history: 'Verlauf nicht eindeutig erfolgreich',
@@ -35,7 +35,7 @@ const TEXT = {
     empty: 'No rooms configured.', open: 'Open', failed: 'Last attempt failed',
     vacuum: 'Vacuum due', mop: 'Mop due', anchor: 'Interval start',
     forecast: 'Earliest start = possible batch check, not a booked start time.',
-    learning: 'Learning', estimatedArea: 'Estimated area', learnedArea: 'Learned area', configuredArea: 'Configured area',
+    learning: 'Learning', areaQuality: 'Area quality', geometry: 'Map geometry', calibrated: 'Calibrated estimate', measured: 'Measured', learned: 'Learned', estimatedArea: 'Estimated area', learnedArea: 'Learned area', configuredArea: 'Configured area',
     samples: 'Learning samples', lastSample: 'Last observation', minutes: 'min',
     learningIssue: 'Learning detail', unverified_completion: 'Completion not verified',
     missing_history: 'Matching history missing', unverified_history: 'History not confirmed successful',
@@ -293,6 +293,8 @@ class DodenaCleaningCard extends HTMLElement {
           add(details,'span','',`${text.learnedArea}: ${measure(learning.area,'m²')}`);
           if(typeof learning.area_estimate==='number' && Number.isFinite(learning.area_estimate))
             add(details,'span','',`${text.estimatedArea}: ≈ ${measure(learning.area_estimate,'m²')}`);
+          if (typeof learning.area_quality === 'string' && Object.hasOwn(text, learning.area_quality))
+            add(details,'span','',`${text.areaQuality}: ${text[learning.area_quality]}`);
           add(details,'span','',`${text.configuredArea}: ${measure(learning.configured_area,'m²')}`);
           for(const mode of ['sweeping','mopping','sweeping_and_mopping','mopping_after_sweeping'])
             add(details,'span','',`${text[mode]}: ${measure(learning.durations?.[mode],text.minutes)}`);

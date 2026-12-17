@@ -33,7 +33,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
                'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
                'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
                'evidence': {key: scalar(evidence.get(key)) for key in ('map_id', 'count', 'history_at',
-                       'matched', 'invalid', 'review', 'awaiting_late_room_evidence')},
+                       'matched', 'invalid', 'review', 'awaiting_late_room_evidence', 'confirmation_source')},
                'history': []}
         for key in ('completed', 'skipped', 'observed_segments'):
             values = segment_set(evidence.get(key))
@@ -65,6 +65,10 @@ async def async_get_config_entry_diagnostics(hass, entry):
             row['history'].append({key: scalar(item.get(key)) for key in
                                    ('timestamp', 'completed', 'status', 'cleaned_area', 'cleaning_time')})
             row['history'][-1]['interrupted'] = history_interrupted(item)
+            row['history'][-1]['cached_history_verified'] = item.get('cached_history_verified') is True
+            for field in ('saved_map_id', 'cached_progress_end', 'mop_wash_count', 'dust_collection_count'):
+                row['history'][-1][field] = scalar(item.get(field))
+            row['history'][-1]['active_segments'] = sorted(segment_set(item.get('active_segments')) or [])
         intents = manager.state.get('immediate_requests', {})
         row['immediate_requests'] = [{'at': scalar(intent.get('at'))} for intent in intents.values()
                                      if intent.get('robot') == robot]
