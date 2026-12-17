@@ -1,6 +1,7 @@
 """Bounded room observations. Never learn a room from an aggregate batch total."""
 import math
 from statistics import median
+from . import robot_health
 from . import completion, model, profiles, room_config
 
 MAX_SAMPLES = 12
@@ -56,7 +57,7 @@ def record(state, configs, robot, batch, snapshot, successful, now):
     row = rows[0]
     if (not completion.room_history(row) or row.get('completed') is not True
             or completion.history_interrupted(row) or row.get('blocked_rooms')
-            or snapshot.get('error') != 'no_error'):
+            or not robot_health.permits(snapshot)):
         return 'unverified_history'
     area, minutes = measure(row.get('cleaned_area'), 'm²'), measure(row.get('cleaning_time'), 'min')
     if area is None:

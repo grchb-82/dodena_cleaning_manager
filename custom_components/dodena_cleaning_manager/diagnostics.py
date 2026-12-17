@@ -1,5 +1,8 @@
 """Compact HA diagnostics without maps, network details or NFC identifiers."""
 import math
+from datetime import datetime, timezone
+from . import robot_health
+from .queue_overview import QueueOverview, next_check
 
 from . import room_config
 from .completion import BUSY_FLAGS, history_entries, history_interrupted, segment_set
@@ -19,7 +22,12 @@ def scalar(value):
 async def async_get_config_entry_diagnostics(hass, entry):
     manager = entry.runtime_data
     # Keep one coherent queue snapshot; no awaits, physical commands or cloud calls.
-    result = {'robots': [], 'waiting_count': sum(bool(room.get('pending'))
+    now = datetime.now(timezone.utc)
+    overview = QueueOverview(manager, now)
+    check = next_check(now, overview.zone) if manager.state['enabled'] else None
+    result = {'generated_at': now.isoformat(), 'last_check': manager.state.get('last_slot'),
+              'next_check': check.isoformat() if check else None,
+              'robots': [], 'waiting_count': sum(bool(room.get('pending'))
                                                for room in manager.state['rooms'].values())}
     for index, robot in enumerate(sorted(manager.assigned_robots()), 1):
         snapshot = manager.telemetry(robot)
@@ -35,6 +43,27 @@ async def async_get_config_entry_diagnostics(hass, entry):
                'evidence': {key: scalar(evidence.get(key)) for key in ('map_id', 'count', 'history_at',
                        'matched', 'invalid', 'review', 'awaiting_late_room_evidence', 'confirmation_source')},
                'history': []}
+        row['health'] = {key: scalar(value) for key, value in robot_health.details(snapshot).items()}
+        row['health']['error_value'] = scalar(snapshot.get('error_value'))
+        reader = getattr(manager.adapter, 'readiness_status', None)
+        readiness = reader(robot, snapshot=snapshot) if callable(reader) else None
+        row['health']['readiness_blocker'] = scalar(readiness[0]) if isinstance(readiness, tuple) and len(readiness) == 2 else None
+        faults = snapshot.get('faults')
+        row['health']['faults'] = [scalar(f) for f in faults[:32]] if isinstance(faults, (list, tuple)) else scalar(faults)
+        row['queue_blockers'] = []
+        for key, config in manager.rooms.items():
+            room = manager.state['rooms'][key]
+            if not room.get('pending'):
+                continue
+            mapping = next((item for item in room_config.mappings(config) if item['vacuum'] == robot), None)
+            if mapping is None:
+                continue
+            pending = overview.pending(key, config, room, room['pending'])
+            row['queue_blockers'].append({'segment': mapping['segment'], 'map_id': mapping.get('map_id'),
+                'status': pending['status'], 'blockers': pending['blockers'],
+                'earliest_scheduled_check': pending['earliest_scheduled_check']})
+        issue = manager.state.get('start_errors', {}).get(robot, {})
+        row['last_start_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at')}
         for key in ('completed', 'skipped', 'observed_segments'):
             values = segment_set(evidence.get(key))
             row['evidence'][key] = sorted(values) if values is not None else None

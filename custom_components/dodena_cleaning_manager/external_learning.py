@@ -5,6 +5,7 @@ The baseline is deliberately in memory: a restart cannot bridge an observation g
 """
 from datetime import timedelta
 import math
+from . import robot_health
 from . import completion, profiles, room_config, room_learning
 
 MAX_GAP = timedelta(seconds=90)
@@ -48,7 +49,7 @@ class ExternalLearning:
                      or (snapshot.get('active_segments') is not None and active is None))):
                 self.forget(robot)
                 return
-            if (snapshot.get('error') not in (None, 'no_error') or
+            if (robot_health.blocks_observation(snapshot) or
                     snapshot.get('skipped_segments') not in (None, [], ())):
                 self.forget(robot)
                 return
@@ -66,7 +67,7 @@ class ExternalLearning:
                 area = room_learning.measure(row.get('cleaned_area'), 'm²')
                 if (area is None or not completion.room_history(row) or row.get('completed') is not True
                         or completion.history_interrupted(row) or row.get('blocked_rooms')
-                        or snapshot.get('error') != 'no_error' or row.get('map_id', map_id) != map_id):
+                        or not robot_health.permits(snapshot) or row.get('map_id', map_id) != map_id):
                     return
                 key = previous['room']
                 binding = room_learning.identity(robot, map_id, previous['segment'])
@@ -91,7 +92,7 @@ class ExternalLearning:
                 return
         # An idle baseline with cleared segments must precede any observed run.
         baseline = completion.baseline(snapshot, map_id)
-        if baseline and not completion.terminal_busy(snapshot) and snapshot.get('error') == 'no_error':
+        if baseline and not completion.terminal_busy(snapshot) and robot_health.permits(snapshot):
             self.observed[robot] = {'baseline': baseline, 'seen': now}
         else:
             self.forget(robot)

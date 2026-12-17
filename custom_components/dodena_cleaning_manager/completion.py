@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import math
 import re
+from . import robot_health
 from . import room_results
 
 BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
@@ -231,7 +232,7 @@ def history_confirms_single(batch, snapshot, row, requested, failed, now):
     observed = aware_time(now)
     return (len(requested) == 1 and not failed and row['completed'] is True
             and recorded_segment_command(batch)
-            and snapshot.get('error') == 'no_error'
+            and robot_health.permits(snapshot)
             and not history_interrupted(row)
             and has_run_measure(row)
             and observed is not None and row['timestamp'] <= observed.timestamp())
@@ -336,7 +337,7 @@ def event_confirms_group(batch, snapshot, row, requested, now):
             and at <= current and segment_set(event.get('segments')) == requested
             and segment_set(event.get('skipped')) is not None
             and row['completed'] is True and not history_interrupted(row)
-            and snapshot.get('error') == 'no_error'
+            and robot_health.permits(snapshot)
             and has_run_measure(row))
 
 
@@ -523,7 +524,7 @@ def evaluate(batch, snapshot, now=None):
         else:
             evidence['review'] = 'waiting_for_fresh_history'
             # An attempted command with a new counter may already be finished.
-            if (attempted_segment_command(batch) and snapshot.get('error') == 'no_error'):
+            if (attempted_segment_command(batch) and robot_health.permits(snapshot)):
                 evidence['awaiting_late_room_evidence'] = True
         return None
     row = rows[0]
@@ -621,10 +622,10 @@ def evaluate(batch, snapshot, now=None):
             evidence['review'] = 'unexpected_room_result'
             return None
         evidence.pop('room_conflict_pending', None)
-    if snapshot.get('error') in (None, 'unknown', 'unavailable'):
+    if robot_health.classify(snapshot) == 'unknown':
         evidence['review'] = 'waiting_for_telemetry'
         return None
-    if snapshot.get('error') != 'no_error':
+    if not robot_health.permits(snapshot):
         # A current station/robot error is not proof that the historical
         # cleaning was interrupted. Wait for a coherent error-free snapshot.
         evidence['review'] = 'waiting_for_robot_error_clear'

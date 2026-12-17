@@ -7,12 +7,18 @@ const TEXT = {
     waiting: 'Wartet', active: 'Im Sammelauftrag', cleaning: 'Wird gerade gereinigt', reported_complete: 'Raumabschluss gemeldet', reported_skipped: 'Überspringen gemeldet', station: 'Stationsaktivität',
     interrupting: 'Abbruch', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
     disabled: 'Ohne Intervall', unknown: 'Fällig ohne Historie', autoOff: 'Automatik aus',
-    last: 'Letzte', next: 'Fällig', earliest: 'Frühester Start', now: 'Jetzt',
+    last: 'Letzte', next: 'Fällig', earliest: 'Zeitlich frühestens', now: 'Jetzt',
     interval: 'Intervall', lastMarker: 'Letzte Reinigung', dueMarker: 'Fälligkeit',
-    earliestMarker: 'Frühester Start', noData: 'Kein verfügbarer DODENA-Planungssensor gefunden.',
-    empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzter Versuch fehlgeschlagen',
+    earliestMarker: 'Zeitliche Startfreigabe', noData: 'Kein verfügbarer DODENA-Planungssensor gefunden.',
+    empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzte Reinigung fehlgeschlagen', unconfirmed: 'Abschluss nicht bestätigt',
+    nextCheck: 'Nächste automatische Prüfung', lastCheck: 'Letzte automatische Prüfung',
+    startBlock: 'Start blockiert', startCheck: 'Letzte Startprüfung', collectionCheck: 'Letzte Sammelprüfung',
+    health_advisory: 'Wartungshinweis', health_blocking: 'Betriebsstörung', health_unknown: 'Fehlerstatus unbekannt',
+    clean_mop_pad: 'Wischpad / Waschbrett reinigen', station_clean_water: 'Frischwassertank prüfen',
+    station_dirty_water: 'Schmutzwassertank prüfen', station_low_water_warning: 'Wasserversorgung prüfen',
+    station_dust_bag_status: 'Staubbeutel prüfen', station_detergent: 'Reinigungsmittel prüfen',
     vacuum: 'Saugen fällig', mop: 'Wischen fällig', anchor: 'Intervallbeginn',
-    forecast: 'Frühester Start = mögliche Sammelprüfung, kein fest gebuchter Termin.',
+    forecast: 'Zeitlich frühestens = Kalenderfreigabe, kein Startversprechen. Blockierungen und Sammelbedingungen können den Start verschieben.',
     learning: 'Lernphase', areaQuality: 'Flächenqualität', geometry: 'Kartenfläche', calibrated: 'Kalibrierte Schätzung', measured: 'Gemessen', learned: 'Gelernt', estimatedArea: 'Geschätzte Fläche', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
     samples: 'Lernmessungen', lastSample: 'Letzte Lernmessung', minutes: 'Min.',
     learningIssue: 'Lernhinweis', unverified_completion: 'Abschluss nicht bestätigt',
@@ -29,12 +35,18 @@ const TEXT = {
     waiting: 'Waiting', active: 'In active batch', cleaning: 'Cleaning now', reported_complete: 'Room completion reported', reported_skipped: 'Room skip reported', station: 'Station activity',
     interrupting: 'Interrupting', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
     disabled: 'No interval', unknown: 'Due without history', autoOff: 'Automatic off',
-    last: 'Last', next: 'Due', earliest: 'Earliest start', now: 'Now',
+    last: 'Last', next: 'Due', earliest: 'Earliest calendar slot', now: 'Now',
     interval: 'Interval', lastMarker: 'Last cleaning', dueMarker: 'Due date',
-    earliestMarker: 'Earliest start', noData: 'No available DODENA planning sensor found.',
-    empty: 'No rooms configured.', open: 'Open', failed: 'Last attempt failed',
+    earliestMarker: 'Earliest calendar slot', noData: 'No available DODENA planning sensor found.',
+    empty: 'No rooms configured.', open: 'Open', failed: 'Last cleaning failed', unconfirmed: 'Completion unconfirmed',
+    nextCheck: 'Next automatic check', lastCheck: 'Last automatic check',
+    startBlock: 'Start blocked', startCheck: 'Last start check', collectionCheck: 'Last collection check',
+    health_advisory: 'Maintenance advisory', health_blocking: 'Operational problem', health_unknown: 'Unknown fault status',
+    clean_mop_pad: 'Clean mop pad / washboard', station_clean_water: 'Check clean water tank',
+    station_dirty_water: 'Check dirty water tank', station_low_water_warning: 'Check water supply',
+    station_dust_bag_status: 'Check dust bag', station_detergent: 'Check detergent',
     vacuum: 'Vacuum due', mop: 'Mop due', anchor: 'Interval start',
-    forecast: 'Earliest start = possible batch check, not a booked start time.',
+    forecast: 'Earliest calendar slot is not a promised start. Blockers and collection conditions may delay cleaning.',
     learning: 'Learning', areaQuality: 'Area quality', geometry: 'Map geometry', calibrated: 'Calibrated estimate', measured: 'Measured', learned: 'Learned', estimatedArea: 'Estimated area', learnedArea: 'Learned area', configuredArea: 'Configured area',
     samples: 'Learning samples', lastSample: 'Last observation', minutes: 'min',
     learningIssue: 'Learning detail', unverified_completion: 'Completion not verified',
@@ -89,18 +101,20 @@ function readRows(hass, config) {
   const states = hass?.states || {};
   const sources = config.entity ? [[config.entity, states[config.entity]]] : Object.entries(states);
   let found = false;
-  const rows = [], resources = [];
+  const rows = [], resources = [], health = [], checks = [];
   for (const [id, state] of sources) {
     if (!id.startsWith('sensor.') || !state || ['unknown','unavailable'].includes(state.state)
         || state.attributes?.schema !== SCHEMA || !Array.isArray(state.attributes.rooms)) continue;
     found = true;
+    if (Array.isArray(state.attributes.robot_health)) health.push(...state.attributes.robot_health.filter(r=>r && typeof r.label==='string'));
+    checks.push({next:time(state.attributes.next_check),last:time(state.attributes.last_check)});
     if (Array.isArray(state.attributes.resources)) resources.push(...state.attributes.resources.filter(r=>r && typeof r.robot==='string'));
     for (const room of state.attributes.rooms) {
       if (!room || typeof room.name !== 'string' || typeof room.id !== 'string') continue;
       rows.push({...room, source: id, rowId: `${id}:${room.id}`});
     }
   }
-  return {found, rows, resources};
+  return {found, rows, resources, health, checks};
 }
 
 const CSS = `
@@ -206,7 +220,7 @@ class DodenaCleaningCard extends HTMLElement {
     const config=this._config, hass=this._hass, now=Date.now();
     const locale=(hass.locale?.language || hass.language || 'en').startsWith('de')?'de':'en';
     const text=TEXT[locale], fmt=formatters(locale,hass.config?.time_zone);
-    const {found,rows,resources}=readRows(hass,config);
+    const {found,rows,resources,health,checks}=readRows(hass,config);
     const measure=(value,unit)=>typeof value==='number' && Number.isFinite(value) && value>=0
       ? `${value.toLocaleString(locale,{maximumFractionDigits:1})} ${unit}` : text.noDate;
     this._rowCount=rows.length;
@@ -228,6 +242,18 @@ class DodenaCleaningCard extends HTMLElement {
     const summary=add(card,'div','summary');
     for(const k of ['normal','open','overdue']) {
       const item=add(summary,'span'); add(item,'b','',String(counts[k])); item.append(` ${text[k]}`);
+    }
+    const upcoming=checks.map(c=>c.next).filter(v=>v!==null);
+    const previous=checks.map(c=>c.last).filter(v=>v!==null);
+    if(upcoming.length) add(card,'div','note',`${text.nextCheck}: ${fmt(Math.min(...upcoming))}`);
+    if(previous.length) add(card,'div','note',`${text.lastCheck}: ${fmt(Math.max(...previous))}`);
+    for(const robot of health) {
+      if(robot.category==='blocking' || robot.category==='unknown') {
+        const reason=text['station_'+robot.station_issue] || (typeof robot.error==='string' && robot.error!=='no_error' ? robot.error : typeof robot.problem_code==='string' ? robot.problem_code : '');
+        add(card,'div','status review',`${robot.label}: ${text['health_'+robot.category]}${reason?' · '+reason:''}`);
+      }
+      if(robot.advisory && Object.hasOwn(text,robot.advisory))
+        add(card,'div','status active',`${robot.label}: ${text.health_advisory} · ${text[robot.advisory]}`);
     }
     const range={start:now-config.past_hours*HOUR,end:now+config.future_hours*HOUR};
     const nowPos=position(now,range);
@@ -252,7 +278,11 @@ class DodenaCleaningCard extends HTMLElement {
       if(row.manual_drain) statuses.push(text.manualDrain);
       if(row.activity && text[row.activity]) statuses.push(text[row.activity]);
       if(row.automatic_enabled===false) statuses.push(text.autoOff);
-      if(row.last_result==='failed') statuses.push(text.failed);
+      if(row.last_result==='failed') statuses.push(row.last_result_code==='completion_unconfirmed'?text.unconfirmed:text.failed);
+      const blockers=Array.isArray(row.blockers)?row.blockers.filter(v=>typeof v==='string'):[];
+      if(row.activity==='review' && typeof row.review_message==='string') statuses.push(row.review_message);
+      else if(blockers.length) statuses.push(`${text.startBlock}: ${blockers[0]}${blockers.length>1?' (+'+(blockers.length-1)+')':''}`);
+      else if(row.pending && typeof row.queue_message==='string') statuses.push(row.queue_message);
       const button=add(grid,'button','room'); button.type='button';
       button.setAttribute('aria-expanded',String(this._expanded.has(row.rowId)));
       add(button,'span','name',row.name);
@@ -294,6 +324,10 @@ class DodenaCleaningCard extends HTMLElement {
         for(const [label,value] of [['earliest',earliest],['anchor',anchor],['vacuum',time(row.vacuum_due)],['mop',time(row.mop_due)]]) {
           add(details,'span','',`${text[label]}: ${fmt(value)}`);
         }
+        if(blockers.length) add(details,'span','',`${text.startBlock}: ${blockers.join(' · ')}`);
+        if(typeof row.last_collection_check==='string') add(details,'span','',`${text.collectionCheck}: ${fmt(time(row.last_collection_check))}`);
+        if(row.last_start_issue && typeof row.last_start_issue.message==='string')
+          add(details,'span','',`${text.startCheck} (${fmt(time(row.last_start_issue.at))}): ${row.last_start_issue.message}`);
         if(learning && typeof learning==='object') {
           add(details,'span','',`${text.learnedArea}: ${measure(learning.area,'m²')}`);
           if(typeof learning.area_estimate==='number' && Number.isFinite(learning.area_estimate))

@@ -6,7 +6,7 @@ from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 from .diagnostic_messages import describe
 from . import room_timing
-from .queue_overview import QueueOverview, review_required
+from .queue_overview import QueueOverview, next_check, review_required
 from . import due_forecast, planning
 
 
@@ -160,7 +160,9 @@ class QueueSensor(ManagerEntity, SensorEntity):
         active = overview.active_rooms()
         review = {key: item for key, item in active.items() if item['status'] == 'review_required'}
         running = {key: item for key, item in active.items() if key not in review}
+        check = next_check(overview.now, overview.zone) if self.manager.state['enabled'] else None
         return {'rooms': pending, 'last_dispatch_window': self.manager.state['last_slot'],
+                'next_dispatch_check': check.isoformat() if check else None,
                 'running_rooms': running, 'running_count': len(running),
                 'review_rooms': review, 'review_count': len(review),
                 'reserved_rooms': active, 'reserved_count': len(active),
@@ -287,7 +289,7 @@ class ProfileWarningSensor(DiagnosticSensor):
 class PlanningSensor(ManagerEntity, SensorEntity):
     """Live timeline snapshot; avoid recording large, changing forecasts."""
     _attr_icon = 'mdi:chart-gantt'
-    _unrecorded_attributes = frozenset({'rooms', 'resources', 'observed_phases'})
+    _unrecorded_attributes = frozenset({'rooms', 'resources', 'observed_phases', 'robot_health'})
 
     def __init__(self, m):
         super().__init__(m, None, 'cleaning_plan', '')

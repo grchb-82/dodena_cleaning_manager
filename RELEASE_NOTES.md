@@ -1,19 +1,19 @@
-# v0.1.26 – Quarter-Hour Scheduling and Safe Cleaning Recovery
+# v0.1.27 – Maintenance Advisories and Transparent Queue Diagnostics
 
 ## Fixes
 
-- Identify stalled completion outside the dock and provide a specific warning about possible docking or mop-change obstructions. Retain the unresolved reservation until safe recovery is possible.
-- Reset stall observation when the cleaning counter or history advances; account for paused washing and station-return operations.
-- Provide actionable history-cache and map-geometry diagnostics, including missing or rejected evidence.
-- Use validated raw map pixels when optimized geometry provides incomplete segment coverage. Keep geometric areas labelled as estimates.
-- Normalize duplicated maintenance device names.
+- Treat the reviewed Dreame `clean_mop_pad` advisory as non-blocking for verified cleaning completion, learning, safe recovery and otherwise eligible dispatch.
+- Evaluate simultaneous faults, conflicting error codes, unknown health data and station supply issues conservatively. Do not infer completion from an advisory alone.
+- Requeue commands rejected by the known incompatible Dreame service signature without recording a failed physical cleaning.
+- Expose the specific reason an unresolved cleaning remains under review.
 
 ## Features
 
-- Evaluate automatic cleaning queues every quarter hour, at minutes 00, 15, 30 and 45, including matching collection planning and earliest-start forecasts.
-- Reconsider pending work after a fully confirmed batch when the robot becomes safely ready, subject to normal cleaning windows, batching and dispatch conditions.
-- Highlight the actual cleaning segment when reliable progress data is available, distinguish other rooms in the batch, and show reported outcomes and unresolved review states separately.
+- Add independent operational problem and maintenance advisory binary sensors, with per-robot health details.
+- Display current dispatch blockers, collection status, the next automatic check, the last check and the earliest calendar-eligible start separately in the cleaning plan.
+- Show rejected start commands separately from cleaning outcomes.
+- Include a UTC generation timestamp, robot health and queue-blocker details in integration diagnostics.
 
-## Compatibility
+## Operational notes
 
-The Dreame history bridge uses locally cached data. Missing or incompatible historical evidence is not treated as proof of a successful cleaning. An unresolved mechanical obstruction may still require manual intervention before automatic dispatch can resume.
+Only explicitly reviewed advisories are allowed through the health gate. Station supply issues prevent new dispatches; independently verified past cleaning outcomes can still be recorded. An actual mechanical obstruction requires safe recovery. Advisory messages are not automatically dismissed on the robot.

@@ -4,6 +4,7 @@ The history sensor may expose additional fields depending on the Dreame version.
 A selected segment is not a completed segment. Map IDs are stable saved IDs,
 never a temporary cleaning-map ID. No map payload or credentials are persisted.
 """
+from . import robot_health
 from .completion import segment_set, history_interrupted, room_history
 
 
@@ -71,7 +72,7 @@ def cached_group(batch, snapshot, row, requested, now):
             and not history_interrupted(row) and not row.get('blocked_rooms')
             and not row.get('skipped_segments') and has_run_measure(row)
             and snapshot.get('count') == evidence['count'] + 1
-            and snapshot.get('error') == 'no_error')
+            and robot_health.permits(snapshot))
 
 
 def apply_profiles(batch, row):

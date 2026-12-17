@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.26 – Viertelstundenplanung und Auftragsdiagnose**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.27 – Wartungshinweise und transparente Startdiagnose**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.26 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.26`, Typ: **JavaScript-Modul**.
+1. Version 0.1.27 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.27`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -538,3 +538,10 @@ Die regulären Prüfminuten sind 00, 15, 30 und 45. Startprognose, Raumfälligke
 Stillstand außerhalb der Station wird als `undocked_completion_stalled` diagnostiziert, wenn der Roboter keine aktive Reinigung und keinen Fehler meldet. Das ist ein Verdacht auf eine Stations- oder Moppwechselstörung, kein mechanischer Sensornachweis. Der Auftrag bleibt reserviert; erst die bestätigte sichere Stationsruhe erlaubt die Wiederfreigabe. Unverifizierte Räume erhalten keinen Erfolgszeitstempel.
 
 Die Diagnose zeigt `completion_progress`, `historical_cache` und `geometry` mit kompakten Verfügbarkeits- und Ablehnungsgründen. Kartenflächen können auf die dekodierte Rohkarte zurückfallen, wenn die optimierte Karte weniger nutzbare Raumsegmente enthält. Die Kartenfläche bleibt ein Schätzwert. Das Dashboard unterscheidet Sammelaufträge, aktuell gemeldete Reinigungsräume, gemeldete Raumabschlüsse und Prüfbedarf. Für den aktuellen Reinigungsraum müssen eine frische Dreame-Fortschrittsstufe, Karten-ID, Aufenthaltsraum und aktive Reinigung übereinstimmen. Fehlen diese Daten, wird nur die Sammelauftragszugehörigkeit angezeigt.
+
+
+### Wartungshinweise und Startdiagnose ab 0.1.27
+
+Der zentrale Gesundheitsklassifizierer unterscheidet normale Telemetrie, ausdrücklich geprüfte Wartungshinweise, Betriebsstörungen und unbekannte Zustände. `clean_mop_pad` (Dreame v2.0.5: 114) kann einen belegten Reinigungsabschluss, die sichere Wiederherstellung und einen ansonsten zulässigen Start nicht allein verhindern. Weitere Fehler, widersprüchliche Fehlercodes, fehlende verlässliche Fehlerdaten und aktive Stationsprobleme werden konservativ behandelt. Erkannte Versorgungssperren der Station verhindern neue Aufträge; ein bereits belegter Reinigungsabschluss wird separat bewertet. Meldungen werden nicht automatisch am Gerät quittiert.
+
+Die DODENA-Geräteentitäten **Betriebsstörung** und **Wartungshinweis** können für separate Dashboard-Anzeigen verwendet werden. Die Reinigungsplanung zeigt den nächsten regulären Prüftermin, die letzte Prüfung, die zeitlich früheste Freigabe und konkrete aktuelle Blockierungsgründe. Ein abgelehnter Startbefehl wird separat von einem fehlgeschlagenen Reinigungsauftrag angezeigt. Ungeklärte aktive Aufträge werden weiter anhand der verfügbaren Abschlussdaten geprüft. Die Diagnose enthält einen UTC-Erstellungszeitpunkt sowie kompakte Gesundheits- und Warteschlangendaten.

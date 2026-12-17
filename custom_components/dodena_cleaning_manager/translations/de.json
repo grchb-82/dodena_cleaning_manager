@@ -716,6 +716,12 @@
       }
     },
     "binary_sensor": {
+      "robot_operational_problem": {
+        "name": "Betriebsstörung"
+      },
+      "robot_maintenance_advisory": {
+        "name": "Wartungshinweis"
+      },
       "pending": {
         "name": "Auftrag wartet"
       },

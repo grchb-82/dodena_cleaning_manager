@@ -3,6 +3,7 @@
 Recovery is not completion evidence. Unknown rooms become retryable failures;
 settled outcomes are immutable. Never dispatch or attribute resource usage here.
 """
+from . import robot_health
 from .completion import (
     BUSY_FLAGS, WASH_ACTIVE, attempted_segment_command, aware_time, history_entries, informational_wait,
     mop_change_phase, recharging, startup_pending, terminal_state,
@@ -21,7 +22,7 @@ def safely_docked(snapshot):
             and type(snapshot.get('count')) is int and snapshot['count'] >= 0
             and isinstance(snapshot.get('history'), dict)
             and snapshot.get('task_status') == 'completed'
-            and snapshot.get('error') == 'no_error'
+            and robot_health.permits(snapshot)
             and snapshot.get('wash_status') in ('idle', 'drying')
             and snapshot.get('empty_status') == 'idle'
             and snapshot.get('active_segments') in (None, [], ())
@@ -71,7 +72,7 @@ def undocked_stall(snapshot):
     """An idle, undocked robot is not proof of a cleared physical obstruction."""
     return (snapshot.get('state') == 'idle' and snapshot.get('docked') is False
             and snapshot.get('task_status') == 'completed'
-            and snapshot.get('error') == 'no_error'
+            and robot_health.permits(snapshot)
             and not recharging(snapshot) and mop_change_phase(snapshot) is None
             and all(snapshot.get(key) is False for key in ('started', 'running', 'paused', 'returning'))
             and not any(snapshot.get(key) is True for key in BUSY_FLAGS)

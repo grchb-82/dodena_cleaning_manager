@@ -371,6 +371,10 @@ class Manager:
         reader = getattr(self.adapter, 'telemetry', None)
         return reader(robot) if reader else {}
 
+    def robot_health_snapshot(self, robot):
+        reader = getattr(self.adapter, 'health_snapshot', None)
+        return reader(robot) if callable(reader) else self.telemetry(robot)
+
     def robot_capabilities(self):
         result = {}
         for robot in sorted({item['vacuum'] for room in self.rooms.values()
@@ -389,7 +393,8 @@ class Manager:
                 'settings': {key: value for key, value in snapshot.items() if key in
                     ('error', 'battery', 'wash_frequency', 'wash_area', 'wash_time',
                      'clean_water', 'dirty_water', 'detergent', 'cleaning_mode', 'customized_cleaning',
-                     'cleaning_mode_options', 'wash_frequency_options', 'wash_area_range', 'wash_time_range')},
+                     'cleaning_mode_options', 'wash_frequency_options', 'wash_area_range', 'wash_time_range',
+                     'health_category', 'problem_type', 'problem_code', 'error_value')},
             }
         return result
 
@@ -659,7 +664,7 @@ class Manager:
         if snapshot is not None:
             # Keep diagnostics bounded; never dump the full history or map.
             detail = {}
-            for key in ('state', 'robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'count', 'docked'):
+            for key in ('state', 'robot_state', 'task_type', 'task_status', 'error', 'health_category', 'problem_type', 'problem_code', 'wash_status', 'empty_status', 'count', 'docked'):
                 value = snapshot.get(key)
                 if (type(value) is bool or type(value) is int and 0 <= value <= 10**12
                         or isinstance(value, str) and len(value) <= 80):
@@ -939,6 +944,14 @@ class Manager:
     async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False, drain=False, continuation=False):
         """Shared dispatch path; caller must hold the coordinator lock."""
         await mop_sequence.restore(self, only_robot)
+        # Last collection decision is observational, not a persisted reservation.
+        collection = getattr(self, '_collection_waits', {})
+        self._collection_waits = collection
+        for key in list(collection):
+            if key not in self.rooms or ((only_rooms is None or key in only_rooms)
+                    and (only_robot is None or any(item['vacuum'] == only_robot
+                         for item in room_config.mappings(self.rooms[key])))):
+                collection.pop(key, None)
         # Freeze one deterministic assignment per room for this window.
         for robot, segment in sorted(room_config.conflicts(self.rooms)):
             _LOGGER.error('Duplicate segment mapping for %s (%s); skipping', robot, segment)
@@ -993,6 +1006,8 @@ class Manager:
         for (robot, code, detail), keys in reasons.items():
             if not permitted(robot):
                 continue
+            if code == 'robot_not_ready':
+                detail = self.readiness_detail(robot)
             self.record_start_error(blocked, robot, code, detail, keys)
         if blocked != self.state:
             await self.commit(blocked)
@@ -1044,6 +1059,12 @@ class Manager:
                                         'Dreame room mop assignment or selected map is unavailable', unavailable)
                 await self.commit(state)
             if not plan.pending:
+                if not force and not drain and slot is not None:
+                    for key in set(keys) - set(unavailable):
+                        job = self.state['rooms'][key].get('pending')
+                        if job:
+                            collection[key] = {'id': job['id'], 'at': requested_at}
+                    async_dispatcher_send(self.hass, self.signal)
                 continue
             before_reservation = self.state
             state = deepcopy(self.state)
@@ -1239,9 +1260,9 @@ class Manager:
                 if dispatch_recovery.signature_rejected(exc):
                     state = deepcopy(self.state)
                     at = utcnow()
-                    outcomes = {key: {'result': 'failed', 'code': 'dreame_signature_incompatible',
-                                      'at': at, 'source': 'dispatch'} for key in batch['jobs']}
-                    model.resolve(state, robot, batch['id'], [], at, outcomes=outcomes)
+                    # The known pre-call TypeError proves no cleaning ran.
+                    # Keep retry/cooldown diagnostics separate from room results.
+                    model.resolve(state, robot, batch['id'], [], at)
                     for key in batch['early_rooms']:
                         state['rooms'][key] = before_reservation['rooms'][key]
                     self.record_start_error(state, robot, 'dreame_signature_incompatible',

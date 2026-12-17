@@ -1,7 +1,8 @@
 """Dreame segment cleaning through the existing integration."""
 from homeassistant.helpers import entity_registry as er
 from ..resource_config import MATERIALS
-from ..completion import BUSY_FLAGS, mop_change_phase
+from .. import robot_health
+from ..completion import BUSY_FLAGS, mop_change_phase, recharging, terminal_busy
 from ..model import MODE_TASKS
 from .dreame_history import CachedHistory
 
@@ -15,31 +16,47 @@ class DreameAdapter:
         self.hass = hass
         self.cached_history = CachedHistory(hass)
 
-    def readiness_issue(self, robot, *, snapshot=None):
+    def readiness_status(self, robot, *, snapshot=None):
+        """Return a stable blocker code and a bounded explanation, or None."""
         entry = er.async_get(self.hass).async_get(robot)
         state = self.hass.states.get(robot)
         if not entry or entry.platform != 'dreame_vacuum':
-            return 'Dreame vacuum registry identity unavailable'
+            return 'robot_identity_missing', 'Dreame vacuum registry identity unavailable'
         if state is None:
-            return 'Robot state missing'
+            return 'robot_unavailable', 'Robot state missing'
         if state.state not in ('docked', 'idle'):
-            return f'Robot state: {state.state}; expected docked or idle'
+            return 'robot_state_busy', f'Robot state: {state.state}; expected docked or idle'
         if not self.hass.services.has_service('dreame_vacuum', 'vacuum_clean_segment'):
-            return 'Missing action: dreame_vacuum.vacuum_clean_segment'
+            return 'service_missing', 'Missing action: dreame_vacuum.vacuum_clean_segment'
         if snapshot is None:
-            snapshot = self.telemetry(robot)
+            snapshot = self.health_snapshot(robot)
         if mop_change_phase(snapshot) is not None:
-            return 'Dreame mop change in progress'
+            return 'mop_change_busy', 'Dreame mop change in progress'
+        category = robot_health.classify(snapshot)
+        if category not in ('normal', 'advisory'):
+            return 'health_' + category, 'Robot health: ' + category
+        station = robot_health.station_issue(snapshot)
+        if station:
+            return 'station_' + station, 'Station supply condition: ' + station
+        if (recharging(snapshot) or terminal_busy(snapshot)
+                or snapshot.get('task_status') not in (None, 'completed')):
+            return 'station_busy', 'Robot or station operation in progress'
+        if snapshot.get('docked') is False:
+            return 'undocked_idle', 'Robot idle away from station; check docking'
         return None
+
+    def readiness_issue(self, robot, *, snapshot=None):
+        result = self.readiness_status(robot, snapshot=snapshot)
+        return result[1] if result else None
 
     def ready(self, robot):
         return self.readiness_issue(robot) is None
 
     def immediate_ready(self, robot):
-        snapshot = self.telemetry(robot)
+        snapshot = self.health_snapshot(robot)
         if self.readiness_issue(robot, snapshot=snapshot) is not None:
             return False
-        return (snapshot.get('error') == 'no_error'
+        return (robot_health.permits(snapshot)
                 and snapshot.get('task_status') == 'completed'
                 and all(snapshot.get(flag) in (None, False) for flag in BUSY_FLAGS)
                 and snapshot.get('wash_status') in (None, 'idle', 'drying')
@@ -79,7 +96,10 @@ class DreameAdapter:
             raise ValueError('Expected unique numeric Dreame room segments')
         await self.hass.services.async_call('dreame_vacuum', 'vacuum_clean_segment', {'entity_id': robot, 'segments': segments}, blocking=True)
 
-    def telemetry(self, robot):
+    def health_snapshot(self, robot):
+        return self.telemetry(robot, include_history=False)
+
+    def telemetry(self, robot, *, include_history=True):
         """Read only entities belonging to the robot's actual registry device.
 
         Names can be customized. Prefer registry translation keys and current
@@ -95,14 +115,15 @@ class DreameAdapter:
         snapshot = {key: attrs.get(key) for key in ('active_segments', 'completed_segments',
                     'skipped_segments', 'current_segment', 'docked', *BUSY_FLAGS)}
         snapshot.update(state=state.state, map_id=attrs.get('selected_map_id'),
-                        busy_supported=[key for key in BUSY_FLAGS if key in attrs])
+                        busy_supported=[key for key in BUSY_FLAGS if key in attrs],
+                        has_error=attrs.get('has_error'))
         if not entry.device_id:
             return snapshot
         # Query via entity registry; no calls to the robot or its cloud.
         entries = er.async_entries_for_device(registry, entry.device_id)
         fields = {'cleaning_count': 'count', 'cleaning_history': 'history',
                   'state': 'robot_state', 'task_type': 'task_type',
-                  'task_status': 'task_status', 'error': 'error', 'battery_level': 'battery',
+                  'task_status': 'task_status', 'error': 'error', 'problem': 'problem', 'battery_level': 'battery',
                   'cleaned_area': 'cleaned_area', 'cleaning_time': 'cleaning_time',
                   'current_room': 'current_segment',
                   'self_clean_frequency': 'wash_frequency', 'self_clean_area': 'wash_area',
@@ -127,7 +148,7 @@ class DreameAdapter:
                     or candidate.device_id != entry.device_id):
                 continue
             domain = candidate.entity_id.split('.', 1)[0]
-            if domain not in ('sensor', 'select', 'number', 'switch'):
+            if domain not in ('sensor', 'select', 'number', 'switch', 'binary_sensor'):
                 continue
             translation = getattr(candidate, 'translation_key', None)
             # Entity ID is a fallback, not a cross-device lookup. Longest
@@ -151,6 +172,7 @@ class DreameAdapter:
                     and (k not in resource_switches or domain == 'switch')
                     and (k not in learning_fields or k in ('cleaning_mode', 'customized_cleaning') or domain == 'sensor')]
             keys = [k for k in keys if k != 'customized_cleaning' or domain == 'switch']
+            keys = [k for k in keys if (k == 'problem') == (domain == 'binary_sensor')]
             if keys:
                 key = max(keys, key=len)
                 matches[key].append(candidate.entity_id)
@@ -164,6 +186,10 @@ class DreameAdapter:
                 continue
             value = self.hass.states.get(candidates[0])
             if value is None or value.state in ('unknown', 'unavailable'):
+                # An explicit missing error source must not fall back to a
+                # potentially stale no_error attribute on the vacuum entity.
+                if key in ('error', 'problem'):
+                    snapshot[key] = value.state if value is not None else 'unknown'
                 continue
             if key == 'current_room':
                 room_id = value.attributes.get('room_id')
@@ -171,6 +197,8 @@ class DreameAdapter:
                     existing = snapshot.get('current_segment')
                     snapshot['current_segment'] = room_id if existing in (None, room_id) else None
             elif key == 'cleaning_history':
+                if not include_history:
+                    continue
                 snapshot[fields[key]] = dict(value.attributes)
                 # HA records when the history sensor received its new start
                 # timestamp. It is an observation of completion, not the
@@ -179,6 +207,23 @@ class DreameAdapter:
                 changed = getattr(value, 'last_changed', None)
                 if changed is not None and hasattr(changed, 'isoformat'):
                     snapshot['history_observed_at'] = changed.isoformat()
+            elif key == 'error':
+                snapshot['error'] = value.state
+                raw = value.attributes.get('value')
+                # IntEnum is serialized as an integer by HA. Reject booleans.
+                if isinstance(raw, int) and not isinstance(raw, bool):
+                    snapshot['error_value'] = int(raw)
+                elif raw is not None:
+                    snapshot['error_value'] = 'invalid'
+                faults = value.attributes.get('faults')
+                if isinstance(faults, (list, tuple)):
+                    snapshot['faults'] = [int(f) if isinstance(f, int) and not isinstance(f, bool) else 'invalid' for f in faults]
+                elif faults is not None:
+                    snapshot['faults'] = 'invalid'
+            elif key == 'problem':
+                snapshot['problem'] = value.state
+                snapshot['problem_type'] = state_key(value.attributes.get('type'))
+                snapshot['problem_code'] = state_key(value.attributes.get('code'))
             elif key == 'cleaning_count':
                 if value.state.isascii() and value.state.isdecimal():
                     snapshot[fields[key]] = int(value.state)
@@ -206,7 +251,7 @@ class DreameAdapter:
                         continue
                     snapshot[target] = value
         for key in ('robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'clean_water',
-                    'dirty_water', 'low_water_warning', 'cleaning_mode', 'customized_cleaning'):
+                    'dirty_water', 'low_water_warning', 'dust_bag_status', 'detergent', 'cleaning_mode', 'customized_cleaning'):
             if key in snapshot:
                 snapshot[key] = state_key(snapshot[key])
         if not isinstance(snapshot.get('cleaning_mode'), str) or snapshot['cleaning_mode'] not in MODE_TASKS:
@@ -221,8 +266,10 @@ class DreameAdapter:
                 snapshot['wash_status'] = 'drying'
             elif all(attrs.get(key) is False for key in ('washing', 'washing_paused', 'drying')):
                 snapshot['wash_status'] = 'idle'
-        snapshot.update(self.cached_history.live_progress(entry))
-        self.cached_history.enrich(entry, snapshot)
+        snapshot['health_category'] = robot_health.classify(snapshot)
+        if include_history:
+            snapshot.update(self.cached_history.live_progress(entry))
+            self.cached_history.enrich(entry, snapshot)
         return snapshot
 
     def map_geometry(self, robot, map_id, *, diagnostic=None):
