@@ -92,7 +92,8 @@ class DreameAdapter:
         attrs = state.attributes
         snapshot = {key: attrs.get(key) for key in ('active_segments', 'completed_segments',
                     'skipped_segments', 'current_segment', 'docked', *BUSY_FLAGS)}
-        snapshot.update(state=state.state, map_id=attrs.get('selected_map_id'))
+        snapshot.update(state=state.state, map_id=attrs.get('selected_map_id'),
+                        busy_supported=[key for key in BUSY_FLAGS if key in attrs])
         if not entry.device_id:
             return snapshot
         # Query via entity registry; no calls to the robot or its cloud.

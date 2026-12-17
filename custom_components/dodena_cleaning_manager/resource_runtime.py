@@ -121,6 +121,16 @@ class ResourceRuntime:
                                                 map_id=room.get('map_id'), segment=room.get('segment'))
                 if learned['area'] is not None and learned['source'] != 'external_single_room_history':
                     room['area'] = learned['area']
+                try:
+                    if self.manager.room_profiles.customized(robot):
+                        entity = self.manager.room_profiles.entity(robot, room['segment'], 'wetness_level')
+                        value = self.manager.hass.states.get(entity)
+                        wetness = resources.number(value.state, 32) if value else None
+                        if wetness is not None and wetness > 0:
+                            room['wetness_level'] = wetness
+                except Exception:
+                    # Unsupported numeric wetness does not disable resource accounting.
+                    pass
             resources.begin_batch(batch, snapshot, selected)
         except Exception:
             _LOGGER.exception('Unable to initialize resource observation for %s', robot)

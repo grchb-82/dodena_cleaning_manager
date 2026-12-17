@@ -1,13 +1,13 @@
 # DODENA Cleaning Manager
 
-Version **0.1.23 – Sammelaufträge pro Moppart (experimentell)**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.1.24 – Auftragswiederherstellung und adaptives Lernen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.23 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.23`, Typ: **JavaScript-Modul**.
+1. Version 0.1.24 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.24`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -53,7 +53,7 @@ Für Aufträge ohne einen solchen Abschlussnachweis setzt die automatische Freig
 
 Unter dem Raumstatus der Cleaning-Plan-Karte erscheinen die gelernte Reinigungsfläche und die geschätzte Reinigungsdauer. Beim Aufklappen stehen die hinterlegte Fläche, getrennte Dauern nach Reinigungsmodus, Stichprobenzahl und letzter Lernzeitpunkt. Solange keine geeignete Stichprobe vorliegt, erscheint „Lernphase“. Die hinterlegte Fläche wird nicht überschrieben.
 
-Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können auch dann eine Flächenmessung liefern, wenn die Reinigungsdauer oder der übernommene Modus nicht verfügbar ist. Die Dauer wird nur bei passendem Modus und Profil angezeigt. Sammelaufträge benötigen eindeutig beobachtete, mit der Historie übereinstimmende Flächen- und Zeitzähler je Segment. Bei unklaren Raumwechseln, fehlenden Zählern oder unbestätigten Abschlüssen werden keine Raumwerte erfunden. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
+Das Lernmodell speichert bis zu zwölf aktuelle Messungen je Kombination aus Roboter, Karte, Segment, Reinigungsmodus und konfiguriertem Profil. Es nutzt den Median. Eindeutige erfolgreiche Einzelraumhistorien können auch dann eine Flächenmessung liefern, wenn die Reinigungsdauer oder der übernommene Modus nicht verfügbar ist. Die Dauer wird nur bei passendem Modus und Profil angezeigt. Sammelaufträge nutzen getrennte Flächen- und Zeitzähler. Eindeutige Flächenmessungen bleiben bei fehlender Zeitmessung nutzbar. Unklare Grenzwerte werden nicht auf Räume verteilt; unverfälschte Teilmessungen bleiben bei Abgleich mit der Gesamthistorie verwendbar. Bei mehreren bestätigten, vergleichbaren Ein-Durchgang-Aufträgen können zusätzliche Flächenschätzungen entstehen. Nur ausreichend bestimmte und konsistente Gleichungssysteme werden verwendet. Schätzungen werden mit ≈ angezeigt, ersetzen weder Messungen noch hinterlegte Flächen und werden nicht als Gewichte der Wasserverbrauchskalibrierung eingesetzt. Die Dauer ist eine Schätzung aus den Dreame-Reinigungszählern, keine Stoppuhrmessung. Beobachtete Boden- und Stationsphasen sind separat im Attribut `observed_phases` der Reinigungsplanung verfügbar. Je nach Telemetrie kann die Lernphase länger dauern. Gelernte Flächen dienen als Gewichte bei der Ressourcenschätzung; bekannte konfigurierte Flächen bleiben ein Ersatzwert.
 
 Exakte Dreame-Auftragsereignisse, frischer Reinigungsverlauf und Reinigungszähler werden gemeinsam ausgewertet. Aktives Waschen und Wasser-Nachfüllen an der Station sind keine Abschlussphasen. Bestätigtes Trocknen an der angedockten Station blockiert den Abschluss nicht. Die Raumdetails zeigen bei verworfenen Beobachtungen einen Lernhinweis.
 
@@ -411,7 +411,7 @@ Vor dem Update Home Assistant sichern, den automatischen Versand deaktivieren un
 
 ## Jetzt reinigen (0.1.8)
 
-Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter und zeitliche bzw. mengenbezogene Mindestfreigaben werden bewusst umgangen; ein aktiviertes Startzeitfenster wird eingehalten. Eine konfigurierte maximale Raumzahl gilt auch beim manuellen Versand. Die Zuordnung einschließlich Ersatzrobotern folgt der normalen Auswahlreihenfolge; der roboterbezogene Button filtert die ausgewählte Zuordnung, er erzwingt keinen Wechsel zu diesem Roboter. Bei belegtem oder nicht erreichbarem Roboter, falscher Karte oder ungeklärtem aktivem Batch erfolgt kein Start. Der Button löst keinen späteren Nachholstart aus. Erneut drücken oder den automatischen Versand verwenden. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
+Am zentralen Verwaltungsgerät gibt es einen Button für die gesamte Warteliste sowie einen Button pro zugeordnetem Roboter. Die Aktion `clean_now` ist ebenfalls verfügbar. Sie startet ausschließlich bereits wartende, freigegebene und gültig zugeordnete Räume; sie sammelt keine neu fälligen Räume und zieht keine vorausschauenden Räume vor. Der automatische Versandschalter, reguläre Zeitfenster und reguläre Wiederholungswartezeiten werden bei dieser ausdrücklichen manuellen Anforderung umgangen. Eine konfigurierte maximale Raumzahl gilt weiterhin. Die vorgemerkten Auftrags-IDs werden nach Moppart gruppiert und nacheinander abgearbeitet, ohne laufende Reinigungen zu unterbrechen. Neu fällige Aufträge werden nicht in die manuelle Vormerkung aufgenommen. Ein bereits versuchter Auftrag wird bei einem Fehlschlag nicht automatisch erneut manuell gestartet; er bleibt in der normalen Warteliste. Bei belegtem Roboter, falscher Karte, fehlender Bereitschaft oder ungeklärtem aktivem Batch erfolgt kein Start. Nicht ausführbare Vormerkungen bleiben bis zur Abarbeitung, Stornierung oder Deaktivierung des Raums erhalten. Bei einer bekannten Dreame-Signaturinkompatibilität gilt eine automatische Sperrfrist von sechs Stunden; ein erneuter ausdrücklicher Druck auf „Jetzt reinigen“ erlaubt eine weitere Prüfung. Die HA-Entitätsberechtigungen gelten für die Buttons; der integrationsweite Dienst wird als Admin-Service registriert.
 
 Alle Roboter:
 
@@ -512,3 +512,9 @@ Modular: `model.py` (Auftragsmodell), `manager.py` (Speicherung/Koordination), `
 
 Dreame-Service: https://dv.tasshack.com/guide/services/vacuum-services
 Marketplace-Struktur: https://contributors.home-assistant.io/marketplace/guides/integrations/
+
+### Zusätzliche Verlaufs- und Wasserlernquellen ab 0.1.24
+
+Explizite Segment-Abschluss- und Stationszählerfelder im korrelierten Dreame-Verlauf werden ausgewertet, falls die installierte Dreame-Version sie im Verlaufssensor bereitstellt. Eine ausgewählte Raumliste allein ist kein Abschlussnachweis. Die stabile gespeicherte Karten-ID hat Vorrang vor der temporären Karten-ID. Es werden keine privaten Dreame-Objekte, historischen Kartenbilder oder Cloud-Endpunkte abgerufen.
+
+Für Frisch- und Schmutzwasser gibt es zusätzlich einen getrennt kalibrierten Flächen-/Waschzyklus-Ansatz. Er ermöglicht Schätzungen aus der bestätigten Gesamtwischfläche und der Anzahl der Moppwäschen auch bei unbekannter Verteilung unterschiedlicher Raumfeuchtigkeit. Die bisherigen feuchtigkeitsgewichteten Kalibrierungen bleiben getrennt erhalten. Beide Ansätze benötigen vollständige bestätigte Tankzyklen; die Werte sind keine direkten Durchflussmessungen.

@@ -956,7 +956,7 @@
     },
     "clean_now": {
       "name": "Jetzt reinigen",
-      "description": "Startet die aktuelle Warteliste sofort als Sammelauftrag je verfügbarem Roboter.",
+      "description": "Merkt bereits wartende Aufträge für die sofortige Abarbeitung nach Moppart vor. Zeitfenster und reguläre Wiederholungswartezeiten werden übergangen; Sicherheitsprüfungen bleiben aktiv.",
       "fields": {
         "robot": {
           "name": "Roboter",

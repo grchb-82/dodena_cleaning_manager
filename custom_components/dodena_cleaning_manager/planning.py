@@ -58,6 +58,7 @@ def snapshot(manager, now):
                      'interval_enabled': bool(tasks), 'due_unknown': f['immediately_due_unknown'],
                      'paused': f['paused'], 'pending': f['pending'],
                      'immediate': key in state.get('immediate_requests', {}),
+                     'manual_drain': key in state.get('manual_queue', {}) and bool(room.get('pending')),
                      'activity': active.get(key), 'automatic_enabled': f['automatic_enabled'],
                      'overdue_hours': f['overdue_hours'],
                      'last_result': (room.get('last_result') or {}).get('result'),

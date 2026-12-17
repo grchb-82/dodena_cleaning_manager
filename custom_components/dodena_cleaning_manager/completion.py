@@ -21,6 +21,8 @@ WAIT_REVIEWS = frozenset(('recovery_pending', 'waiting_for_telemetry',
 
 def history_interrupted(row):
     """Only explicit no-interruption representations are non-errors."""
+    if row.get('interrupted') is True:
+        return True
     reason = row.get('interrupt_reason')
     if reason is None or reason is False or type(reason) is int and reason == 0:
         return False
@@ -108,18 +110,51 @@ def room_history(row):
     return isinstance(row.get('status'), str) and row['status'].strip().lower().replace('_', ' ') == 'room cleaning'
 
 
-def recorded_segment_command(batch):
-    """Only a durably acknowledged segment command can be recovered."""
+def attempted_segment_command(batch):
+    """A durable intent is not itself proof of delivery."""
     evidence = batch.get('evidence') or {}
     if not isinstance(evidence, dict):
         return False
     command = aware_time(batch.get('command_at'))
     reserved = aware_time(batch.get('at'))
-    return (batch.get('status') == 'sent'
+    return (batch.get('status') in ('sent', 'uncertain')
             and batch.get('dispatch_service') == 'dreame_vacuum.vacuum_clean_segment'
             and command is not None and reserved is not None and command >= reserved
             and type(evidence.get('map_id')) is int
             and batch.get('map_ids') == [evidence['map_id']])
+
+
+def recorded_segment_command(batch):
+    return batch.get('status') == 'sent' and attempted_segment_command(batch)
+
+
+def promote_delivery(batch, evidence):
+    if batch.get('status') == 'uncertain':
+        batch['status'] = 'sent'
+        evidence['delivery_confirmed_by_observation'] = True
+
+
+def note_room_conflict(evidence, snapshot, field):
+    """Reject this observation, not the entire command; retain bounded evidence."""
+    evidence['review'] = 'unexpected_room_result'
+    values = segment_set(snapshot.get(field))
+    evidence['room_conflict'] = {'field': field, 'segments': sorted(values) if values is not None else None}
+    evidence['room_conflict_pending'] = True
+
+
+def checked_room_results(evidence, snapshot, requested):
+    """Validate the entire observation before accepting any of its room results."""
+    results = {}
+    for field in ('completed', 'skipped'):
+        raw = snapshot.get(field + '_segments')
+        if raw is None:
+            continue
+        values = segment_set(raw)
+        if values is None or not values <= requested:
+            note_room_conflict(evidence, snapshot, field + '_segments')
+            return None
+        results[field] = values
+    return results
 
 
 def aware_time(value):
@@ -137,7 +172,8 @@ def resume(batch, now=None):
 
     Keep prior positive evidence. An unmatched acknowledged command can still
     obtain an exact start/completion observation; an idle history alone is
-    never sufficient. Never revive conflicting evidence or uncertain dispatch.
+    never sufficient. Uncertain delivery needs a new exact observation;
+    permanently conflicting evidence is never revived.
     """
     if now is not None:
         batch['resumed_at'] = now
@@ -154,7 +190,7 @@ def resume(batch, now=None):
         return
     evidence.pop('terminal_idle_at', None)
     evidence.pop('room_outcomes', None)
-    if recorded_segment_command(batch):
+    if attempted_segment_command(batch):
         evidence.update(recovered=True, review='recovery_pending')
     else:
         evidence.update(invalid=True, review='restart_during_batch')
@@ -196,12 +232,12 @@ def record_start_event(batch, snapshot, data, at):
     ev = batch.get('evidence') or {}
     event_at, command_at = aware_time(at), aware_time(batch.get('command_at'))
     if (not valid_evidence(batch, ev) or ev.get('invalid') or ev.get('matched')
-            or not recorded_segment_command(batch) or data.get('completed') is not False
+            or not attempted_segment_command(batch) or data.get('completed') is not False
             or event_at is None or command_at is None or event_at < command_at
             or type(snapshot.get('map_id')) is not int or snapshot['map_id'] != ev['map_id']
             or type(snapshot.get('count')) is not int
             or snapshot['count'] not in (ev['count'], ev['count']+1)
-            or (ev.get('recovered') and snapshot['count'] != ev['count'])):
+            or ((ev.get('recovered') or batch.get('status') == 'uncertain') and snapshot['count'] != ev['count'])):
         return False
     if (any(data.get(field) for field in ('active_areas', 'active_points', 'active_cruise_points', 'predefined_points'))
             or any(kind in str(data.get('status', '')).lower().replace(' ', '_')
@@ -211,6 +247,7 @@ def record_start_event(batch, snapshot, data, at):
     requested = {job['segment'] for job in batch['jobs'].values()}
     active = segment_set(data.get('active_segments'))
     if active == requested:
+        promote_delivery(batch, ev)
         ev['matched'] = True
         return True
     if active:
@@ -230,7 +267,7 @@ def record_completion_event(batch, snapshot, data, at):
     command_at = aware_time(batch.get('command_at'))
     if (not isinstance(evidence, dict) or not valid_evidence(batch, evidence)
             or evidence.get('invalid')
-            or not recorded_segment_command(batch) or data.get('completed') is not True
+            or not attempted_segment_command(batch) or data.get('completed') is not True
             or event_at is None or command_at is None or event_at < command_at
             or type(snapshot.get('map_id')) is not int
             or snapshot.get('map_id') != evidence.get('map_id')
@@ -251,7 +288,7 @@ def record_completion_event(batch, snapshot, data, at):
         return True
     if (data.get('active_segments') is not None and active is None
             or skipped is None or not skipped <= requested):
-        evidence.update(invalid=True, review='unexpected_room_result')
+        note_room_conflict(evidence, data, 'active_segments' if active is None else 'skipped_segments')
         return True
     if active != requested:
         # A partial terminal event cannot establish a full-group result or
@@ -272,6 +309,7 @@ def record_completion_event(batch, snapshot, data, at):
             return True
         return False
     evidence['completed_event'] = result
+    promote_delivery(batch, evidence)
     evidence['matched'] = True  # exact positive post-command event, not an idle segment list
     return True
 
@@ -331,6 +369,10 @@ def valid_evidence(batch, evidence):
         values = segment_set(evidence.get(field))
         if values is None or not values <= requested:
             return False
+    if 'live_completed' in evidence:
+        live = segment_set(evidence['live_completed'])
+        if live is None or not live <= set(evidence['completed']):
+            return False
     event = evidence.get('completed_event')
     if event is not None:
         if (not isinstance(event, dict) or aware_time(event.get('at')) is None
@@ -352,7 +394,7 @@ def evaluate(batch, snapshot, now=None):
     # Never reuse candidate outcomes from an earlier observation.
     if isinstance(evidence, dict):
         evidence.pop('room_outcomes', None)
-    if not evidence or batch.get('status') != 'sent':
+    if not evidence or batch.get('status') not in ('sent', 'uncertain'):
         return None
     if not isinstance(evidence, dict):
         batch['evidence'] = {'invalid': True, 'review': 'invalid_evidence'}
@@ -394,7 +436,7 @@ def evaluate(batch, snapshot, now=None):
         return None
     active = segment_set(snapshot.get('active_segments'))
     if (state in ('cleaning', 'returning', 'paused') and snapshot.get('active_segments') is not None and active is None):
-        evidence.update(invalid=True, review='unexpected_room_result')
+        note_room_conflict(evidence, snapshot, 'active_segments')
         return None
     if state == 'cleaning' or (evidence['matched'] and state in ('returning', 'paused')):
         if active and (not active <= requested or
@@ -403,24 +445,27 @@ def evaluate(batch, snapshot, now=None):
                             observed_segments=sorted(active))
             return None
         if (active == requested and state == 'cleaning'
-                and (not evidence.get('recovered') or evidence['matched'] or count == evidence['count'])):
+                and (not evidence.get('recovered') or evidence['matched'] or count == evidence['count'])
+                and (batch.get('status') != 'uncertain' or (count == evidence['count']
+                     and (snapshot.get('segment_cleaning') is True or task in ('room_cleaning', 'segment_cleaning'))))):
+            if attempted_segment_command(batch):
+                promote_delivery(batch, evidence)
             evidence['matched'] = True
         # Dreame may publish the last segment completion while returning.
         # A subset may describe progress or a different command. Tolerate it
         # after a matched start, but only collect results with the full list.
-        if evidence['matched'] and active:
-            for field in ('completed', 'skipped'):
-                raw = snapshot.get(field + '_segments')
-                values = segment_set(raw)
-                if raw is not None and values is None:
-                    evidence.update(invalid=True, review='unexpected_room_result')
-                    return None
-                if values is not None:
-                    if not values <= requested:
-                        evidence.update(invalid=True, review='unexpected_room_result')
-                        return None
-                    if active == requested:
-                        evidence[field] = sorted(set(evidence[field]) | values)
+        if evidence['matched'] and active and batch.get('status') == 'sent':
+            results = checked_room_results(evidence, snapshot, requested)
+            if results is None:
+                return None
+            if active == requested:
+                for field, values in results.items():
+                    evidence[field] = sorted(set(evidence[field]) | values)
+                if state in ('cleaning', 'paused') and count == evidence['count']:
+                    evidence['live_completed'] = sorted(set(evidence.get('live_completed', [])) | results.get('completed', set()))
+    if batch.get('status') != 'sent':
+        evidence['review'] = 'dispatch_uncertain'
+        return None
     if not terminal_state(snapshot) or count != evidence['count'] + 1:
         evidence.pop('terminal_idle_at', None)
         if terminal_state(snapshot):
@@ -482,7 +527,8 @@ def evaluate(batch, snapshot, now=None):
     if type(row.get('completed')) is not bool:
         evidence['review'] = 'invalid_history_result'
         return None
-    if 'map_id' in row and row['map_id'] != evidence['map_id']:
+    if ('saved_map_id' in row and row['saved_map_id'] != evidence['map_id']
+            or 'saved_map_id' not in row and 'map_id' in row and row['map_id'] != evidence['map_id']):
         evidence.update(invalid=True, review='history_map_mismatch')
         return None
     blocked = row.get('blocked_rooms', {})
@@ -516,19 +562,35 @@ def evaluate(batch, snapshot, now=None):
     # active list. Baseline lists were empty, and we now have a matched start,
     # one new counter and a fresh room history. Never use foreign segments.
     if snapshot.get('active_segments') not in (None, [], ()) and (active is None or not active <= requested):
-        evidence.update(invalid=True, review='unexpected_room_result')
+        note_room_conflict(evidence, snapshot, 'active_segments')
         return None
+    current_coverage = set()
     if recorded_segment_command(batch) and (snapshot.get('active_segments') in (None, [], ())
                                             or active == requested):
-        for field in ('completed', 'skipped'):
-            raw = snapshot.get(field + '_segments')
-            if raw is None:
-                continue
-            values = segment_set(raw)
-            if values is None or not values <= requested:
-                evidence.update(invalid=True, review='unexpected_room_result')
-                return None
+        results = checked_room_results(evidence, snapshot, requested)
+        if results is None:
+            return None
+        for field, values in results.items():
             evidence[field] = sorted(set(evidence[field]) | values)
+            current_coverage |= values
+    # Explicit, map-bound per-room history fields can corroborate live results.
+    # Selected segments alone are not completion evidence.
+    from .history_evidence import details
+    historical = details(row, evidence['map_id'], requested)
+    if historical:
+        evidence['completed'] = sorted(set(evidence['completed']) | historical['completed'])
+        evidence['skipped'] = sorted(set(evidence['skipped']) | historical['skipped'])
+        if historical['completed'] or historical['skipped']:
+            evidence['history_room_evidence'] = True
+    if evidence.get('room_conflict_pending'):
+        historical_coverage = (historical['completed'] | historical['skipped']) if historical else set()
+        if not (current_coverage | blocked_ids == requested
+                or historical_coverage | blocked_ids == requested
+                or (segment_set(evidence.get('live_completed')) or set()) | blocked_ids | set(evidence['skipped']) == requested
+                or event_confirms_group(batch, snapshot, row, requested, now)):
+            evidence['review'] = 'unexpected_room_result'
+            return None
+        evidence.pop('room_conflict_pending', None)
     if snapshot.get('error') in (None, 'unknown', 'unavailable'):
         evidence['review'] = 'waiting_for_telemetry'
         return None
@@ -552,8 +614,10 @@ def evaluate(batch, snapshot, now=None):
             evidence['review'] = 'interrupted_or_error'
             if now is not None and recorded_segment_command(batch):
                 at = confirmation_time(snapshot, row, now)
-                outcomes = room_results.outcomes(batch, set(), failed, reasons, at)
-                if any(batch.get('settled', {}).get(key, {}).get('result') == 'success' for key in outcomes):
+                live = segment_set(evidence.get('live_completed')) or set()
+                outcomes = room_results.outcomes(batch, successful & live, failed, reasons, at)
+                if any(key in batch.get('settled', {}) and batch['settled'][key]['result'] != outcome['result']
+                       for key, outcome in outcomes.items()):
                     evidence.update(invalid=True, review='conflicting_room_outcome')
                     return None
                 evidence['room_outcomes'] = outcomes

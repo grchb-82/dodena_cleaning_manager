@@ -10,6 +10,8 @@ import re
 from zoneinfo import ZoneInfo
 from . import completion, model, resource_config as rc, detergents, room_learning
 
+from .history_evidence import station_count
+from . import water_area_learning as water_area
 from .resource_cycles import MAX_SAMPLES, number, new_cycle, rate, cycle_fraction
 DEBOUNCE = timedelta(seconds=30)
 WATER = ('fresh_water', 'dirty_water')
@@ -61,6 +63,8 @@ def get_record(state, robot, cfg):
     if record['signature'] != signature(cfg):
         record['signature'] = signature(cfg)
         record['cycles'] = {key:new_cycle() for key in rc.CYCLES}
+        water_area.reset(record)
+    water_area.ensure(record)
     detergents.ensure(record, cfg)
     return record
 
@@ -74,8 +78,7 @@ def validate_record(record):
             raise ValueError('Malformed resource mapping')
     if not isinstance(record['warnings'],list) or not isinstance(record['maintenance_history'],list):
         raise ValueError('Malformed resource history')
-    for key in rc.CYCLES:
-        cycle=record['cycles'][key]
+    for cycle in [record['cycles'][key] for key in rc.CYCLES] + list(water_area.ensure(record).values()):
         if (not isinstance(cycle,dict) or type(cycle['valid']) is not bool
                 or number(cycle['work']) is None or not isinstance(cycle['samples'],list)
                 or len(cycle['samples'])>MAX_SAMPLES
@@ -97,6 +100,7 @@ def invalidate(record):
     for cycle in record['cycles'].values():
         cycle['valid'] = False
         cycle['terminal_work'] = None
+    water_area.invalidate(record)
     detergents.invalidate(record)
 
 
@@ -107,6 +111,7 @@ def mark_maintenance(record, cfg, action, now, source, *, active=False):
     if action == 'reset_learning':
         record.pop('refill_pending',None)
         record['cycles'] = {key:new_cycle() for key in rc.CYCLES}
+        water_area.reset(record)
         detergents.reset(record, cfg)
         return [action]
     keys = WATER if action == 'water_change' else (action.removesuffix('_full'),) if action in ('dirty_water_full','dust_bag_full') else (action.removesuffix('_empty'),) if action in rc.CHANNEL_ACTIONS else (action,)
@@ -116,7 +121,8 @@ def mark_maintenance(record, cfg, action, now, source, *, active=False):
         old = model.room_timestamp(previous.get('at'))
         if (key == 'fresh_water' and previous.get('source') == 'assumed_refill'
                 and source != 'assumed_refill' and not active
-                and record['cycles'][key]['work'] == 0):
+                and record['cycles'][key]['work'] == 0
+                and water_area.ensure(record)[key]['work'] == 0):
             # A later scan can confirm the automatically detected refill,
             # without starting a second cycle or counting another service.
             previous['source'] = source
@@ -141,6 +147,8 @@ def mark_maintenance(record, cfg, action, now, source, *, active=False):
                 samples = (samples + [work])[-MAX_SAMPLES:]
             record['cycles'][key] = {'at':now.isoformat(), 'work':0.0, 'valid':not active,
                                      'samples':samples, 'terminal_work':None}
+        if key in WATER:
+            water_area.maintain(record, key, capacity(cfg, key), now, action, active)
         record['maintenance'][key] = {'at':now.isoformat(), 'source':source,
                                        'count':previous.get('count',0)+1,
                                        'interval_days':previous.get('interval_days',0) + ((now-old).total_seconds()/86400 if old else 0),
@@ -176,6 +184,8 @@ def observe_vendor(record, cfg, snapshot, now, *, active=False):
         awaiting_clear = key=='fresh_water' and record.get('fresh_confirmation_awaiting_clear',False)
         if not active and not awaiting_clear and value == TERMINAL.get(key) and cycle['valid'] and cycle['work'] > 0 and cycle['terminal_work'] is None:
             cycle['terminal_work'] = cycle['work']
+        if key in WATER and not active and not awaiting_clear and value == TERMINAL.get(key):
+            water_area.terminal(record, key)
         if key=='fresh_water':
             if awaiting_clear:
                 record.pop('refill_pending',None)
@@ -296,19 +306,38 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
     # Current reconciled per-room measurements beat missing/stale area weights.
     if set(successful) == set(batch['jobs']):
         shares, _ = room_learning.attributed_measures(batch, area, room_learning.measure(row.get('cleaning_time'), 'min'))
-        if shares:
+        if set(shares) == set(batch['jobs']):
             batch = deepcopy(batch)
             for key, values in shares.items():
                 batch.setdefault('resource_profile', {}).setdefault(key, {})['area'] = values[0]
     tracking = batch.get('resource_observation',{})
     washes, emptyings = tracking.get('washes',0), tracking.get('emptyings',0)
+    historical_washes = station_count(row, 'mop_wash_count')
+    historical_emptyings = station_count(row, 'dust_collection_count')
+    if historical_washes is not None:
+        washes = historical_washes
+    if historical_emptyings is not None:
+        emptyings = historical_emptyings
     vacuum, mop, factor = split_area(batch, area, successful)
-    complete = (bool(tracking.get('complete')) and not batch.get('resource_interrupted')
+    complete = ((bool(tracking.get('complete')) or historical_washes is not None) and not batch.get('resource_interrupted')
                 and row.get('completed') is True and not completion.history_interrupted(row)
                 and set(successful) == set(batch['jobs']) and vacuum is not None and factor is not None)
     delta = {'jobs':1,'area':area,'vacuum_area':vacuum or 0,'mop_area':mop or 0,
              'washes':washes,'emptyings':emptyings,'unclassified_jobs':int(vacuum is None),
              'incomplete_observations':int(not complete),'fresh_estimated_l':0.0,'fresh_estimated_jobs':0}
+    # Independent area/wash proxy: no fabricated per-room wetness weights.
+    aggregate_work = None
+    if ((tracking.get('complete') or historical_washes is not None) and not batch.get('resource_interrupted')
+            and row.get('completed') is True and not completion.history_interrupted(row)
+            and set(successful) == set(batch['jobs']) and mop is not None):
+        aggregate_work = mop + cfg['wash_weight'] * washes
+    if aggregate_work is not None:
+        alternate = water_area.ensure(record)['fresh_water']
+        alternate_rate = rate(alternate, capacity(cfg, 'fresh_water'))
+        if alternate['valid'] and alternate_rate is not None:
+            delta['fresh_estimated_l'] = aggregate_work * alternate_rate
+            delta['fresh_estimated_jobs'] = 1
+    water_area.observe(record, aggregate_work)
     detergents.account(record, cfg, batch, snapshot, complete=complete,
                        mop_work=(mop or 0)*(factor or 1), wash_work=cfg['wash_weight']*washes,
                        successful=successful)
@@ -353,11 +382,13 @@ def finish_batch(record, cfg, batch, snapshot, successful, now, zone):
     for old in sorted(record['days'])[:-90]:
         del record['days'][old]
     record['last_job'] = {'batch_id':batch['id'],'history_at':row['timestamp'],'area':area,
-                          'vacuum_area':vacuum,'mop_area':mop,'observed_washes':washes,'complete_observation':complete}
+                          'vacuum_area':vacuum,'mop_area':mop,'observed_washes':washes,'complete_observation':complete,
+                          'wash_source':'history' if historical_washes is not None else 'live',
+                          'emptying_source':'history' if historical_emptyings is not None else 'live'}
 
 
 def estimate(record, cfg, key, now):
-    cycle = record['cycles'][key]
+    cycle, estimate_source = water_area.select(record, key, record['cycles'][key])
     fraction = cycle_fraction(cycle)
     cap = capacity(cfg,key)
     remaining = (fraction if key=='dirty_water' else 1-fraction) if fraction is not None else None
@@ -382,7 +413,7 @@ def estimate(record, cfg, key, now):
                        'awaiting_full_cycle' if not cycle['samples'] else 'calibrated')
     return {'percent':percent,'litres':litres,'used':used,'forecast':future,'samples':len(cycle['samples']),
             'learning_status': learning_status,
-            'source':'estimated','status':status,'valid_cycle':cycle['valid'], 'at':cycle['at'],
+            'source':estimate_source,'status':status,'valid_cycle':cycle['valid'], 'at':cycle['at'],
             'work':cycle['work'],'rate':rate(cycle,cap)}
 
 

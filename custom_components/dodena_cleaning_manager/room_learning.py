@@ -61,10 +61,16 @@ def record(state, configs, robot, batch, snapshot, successful, now):
     area, minutes = measure(row.get('cleaned_area'), 'm²'), measure(row.get('cleaning_time'), 'min')
     if area is None:
         return 'missing_area'
+    from . import aggregate_learning
+    try:
+        aggregate_learning.record(state, configs, robot, batch, area, row['timestamp'])
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
+        # Optional estimates must never discard verified direct measurements.
+        pass
     values, source = attributed_measures(batch, area, minutes)
     if not values:
         return 'unattributed_batch'
-    saved = False
+    saved = set()
     for key, (room_area, room_minutes) in values.items():
         job = batch['jobs'][key]
         mode = batch.get('learning_modes', {}).get(key, job.get('executed_mode'))
@@ -80,7 +86,10 @@ def record(state, configs, robot, batch, snapshot, successful, now):
             continue
         save_sample(state['rooms'][key], configs[key], binding, mode, profile,
                     room_area, room_minutes, batch['id'], now, source, row['timestamp'])
-        saved = True
+        saved.add(key)
+    for key in set(successful) - saved:
+        if key in state['rooms']:
+            state['rooms'][key]['room_learning_issue'] = 'unattributed_batch'
     return None if saved else 'missing_mapping_or_profile'
 
 
@@ -124,7 +133,12 @@ def summary(room, config, *, robot=None, map_id=None, segment=None):
     if mode == 'inherit' and area_data:
         mode = area_data[-1]['mode']
         area_data = [item for item in area_data if item['mode'] == mode]
-    return {'area': round(median(item['area'] for item in area_data), 2) if area_data else None,
+    estimate = room.get('room_area_estimate')
+    estimate = estimate if isinstance(estimate, dict) else {}
+    estimated_area = (estimate.get('area') if not area_data and estimate.get('binding') == identity(robot, map_id, segment)
+                      and estimate.get('profile') == desired and measure(estimate.get('area'), 'm²') is not None else None)
+    return {'area_estimate': estimated_area, 'estimate_samples': estimate.get('observations') if estimated_area is not None else 0,
+            'area': round(median(item['area'] for item in area_data), 2) if area_data else None,
             'minutes': durations.get(mode), 'durations': durations,
             'samples': len(area_data), 'last_sample': area_data[-1]['at'] if area_data else None,
             'configured_area': config.get('area') or None,
@@ -198,6 +212,21 @@ def capture_profiles(manager, robot, effective, batch, snapshot):
     return values, modes
 
 
+def capture_passes(manager, robot, batch):
+    result = {}
+    if not manager.room_profiles.customized(robot):
+        return result
+    for key, job in batch['jobs'].items():
+        try:
+            entity = manager.room_profiles.entity(robot, job['segment'], 'cleaning_times')
+            value = manager.hass.states.get(entity)
+            if value and value.state in ('1x', '2x', '3x'):
+                result[key] = int(value.state[0])
+        except Exception:
+            continue
+    return result
+
+
 def refresh_modes(manager, robot, batch, snapshot):
     modes = batch.setdefault('learning_modes', {})
     for key, job in batch['jobs'].items():
@@ -222,73 +251,94 @@ def counter(value):
 
 
 def observe_counters(batch, snapshot, now):
-    """Strictly attribute cumulative deltas across stable segment observations.
-
-    If the segment and counters change in the same observation, or a gap
-    obscures a boundary, reject the split. No arbitrary division of totals.
-    The eventual history must reconcile exactly with the observed counters.
-    """
+    """Track area and duration separately; never assign uncertain boundary deltas."""
     if len(batch['jobs']) < 2 or not batch.get('learning_profiles') or batch.get('learning_interrupted'):
         return
     ev = batch.get('evidence') or {}
-    if not ev.get('matched') or ev.get('invalid') or snapshot.get('map_id') != ev.get('map_id'):
+    if not ev.get('matched') or ev.get('invalid') or snapshot.get('map_id') != ev.get('map_id') or batch.get('status') != 'sent':
         return
-    if batch.get('status') != 'sent':
+    if completion.terminal_state(snapshot) and (snapshot.get('count') == ev['count'] + 1
+            or snapshot.get('task_status') == 'completed' and not completion.terminal_busy(snapshot)):
         return
-    if completion.terminal_state(snapshot) and snapshot.get('count') == ev['count']+1:
-        return  # terminal counters may reset; history must match the last observation
     segments = {job['segment']: key for key, job in batch['jobs'].items()}
     active = (snapshot.get('state') == 'cleaning' and snapshot.get('docked') is not True
               and snapshot.get('wash_status') not in completion.WASH_ACTIVE
               and snapshot.get('empty_status') != 'active')
     segment = snapshot.get('current_segment')
     key = segments.get(segment) if active and type(segment) is int else None
-    area, minutes = counter(snapshot.get('cleaned_area')), counter(snapshot.get('cleaning_time'))
-    tracking = batch.get('learning_counters')
-    if not tracking:
-        if key is not None:
-            batch['learning_counters'] = {'last': [area, minutes], 'room': key, 'deltas': {},
-                                          'invalid': area != 0 or minutes != 0, 'boundary_at': now.isoformat()}
-        return
-    if tracking['invalid']:
-        return
-    if area is None or minutes is None:
-        tracking['invalid'] = True
-        return
-    old_area, old_minutes = tracking['last']
-    da, dm = area-old_area, minutes-old_minutes
-    boundary = model.room_timestamp(tracking.get('boundary_at'))
-    last_delta = model.room_timestamp(tracking.get('last_delta_at'))
-    # HA entities from a single vendor update may be published sequentially.
-    # Reject deltas around a room boundary rather than treating event order
-    # as a reliable timestamp of the physical transition.
-    near_boundary = boundary is not None and (now-boundary).total_seconds() <= 3
-    near_delta = last_delta is not None and (now-last_delta).total_seconds() <= 3
-    if (min(da, dm) < 0 or (da or dm) and (key is None or key != tracking['room'] or near_boundary)
-            or key != tracking['room'] and near_delta):
-        tracking['invalid'] = True
-        return
-    if key is not None and (da or dm):
-        totals = tracking['deltas'].setdefault(key, [0.0, 0.0])
-        totals[0] += da
-        totals[1] += dm
-        tracking['last_delta_at'] = now.isoformat()
-    if key != tracking['room']:
-        tracking['boundary_at'] = now.isoformat()
-    tracking.update(last=[area, minutes], room=key)
+    tracking = batch.setdefault('learning_metrics', {})
+    for metric, field in (('area', 'cleaned_area'), ('minutes', 'cleaning_time')):
+        value = counter(snapshot.get(field))
+        if value is None:
+            if metric in tracking:
+                tracking[metric]['invalid'] = True
+            continue
+        stream = tracking.get(metric)
+        if stream is None:
+            tracking[metric] = {'last': value, 'room': key, 'deltas': {}, 'ambiguous': [],
+                                'unassigned': 0.0, 'invalid': value != 0, 'boundary_at': now.isoformat()}
+            continue
+        if stream['invalid']:
+            continue
+        old = stream['room']
+        delta = value - stream['last']
+        boundary = model.room_timestamp(stream.get('boundary_at'))
+        last_delta = model.room_timestamp(stream.get('last_delta_at'))
+        near_boundary = boundary is not None and (now-boundary).total_seconds() <= 3
+        near_delta = last_delta is not None and (now-last_delta).total_seconds() <= 3
+        if delta < 0:
+            stream['invalid'] = True
+            continue
+        ambiguous = set(stream['ambiguous'])
+        if old != key and near_delta:
+            # The preceding delta might belong to either room.
+            ambiguous.update(k for k in (old, key) if k is not None)
+            if old is None or key is None:
+                ambiguous.update(segments.values())
+        if delta:
+            if key is None or key != old or near_boundary:
+                stream['unassigned'] += delta
+                ambiguous.update(k for k in (old, key) if k is not None)
+                if key is None or old is None:
+                    ambiguous.update(segments.values())
+            else:
+                stream['deltas'][key] = stream['deltas'].get(key, 0.0) + delta
+            stream['last_delta_at'] = now.isoformat()
+        if old != key:
+            stream['boundary_at'] = now.isoformat()
+        stream.update(last=value, room=key, ambiguous=sorted(ambiguous))
+
+
+def metric_measures(batch, metric, total):
+    if total is None:
+        return {}
+    stream = batch.get('learning_metrics', {}).get(metric, {})
+    if (not stream or stream.get('invalid', True) or stream.get('last') != total):
+        return {}
+    values = stream.get('deltas', {})
+    if not math.isclose(sum(values.values()) + stream.get('unassigned', 0), total, abs_tol=1e-6):
+        return {}
+    return {key: value for key, value in values.items() if key in batch['jobs']
+            and key not in stream.get('ambiguous', []) and value > 0}
 
 
 def attributed_measures(batch, area, minutes):
     if len(batch['jobs']) == 1:
         return {next(iter(batch['jobs'])): [area, minutes]}, 'single_room_history'
-    if batch.get('learning_interrupted') or batch.get('evidence', {}).get('recovered') or minutes is None:
+    if batch.get('learning_interrupted') or batch.get('evidence', {}).get('recovered'):
         return {}, None
+    areas = metric_measures(batch, 'area', area)
+    times = metric_measures(batch, 'minutes', minutes)
+    if areas:
+        return {key: [value, times.get(key)] for key, value in areas.items()}, 'reconciled_segment_counters'
+    # Existing in-flight batches may have the old paired tracker.
     tracking = batch.get('learning_counters') or {}
     totals = tracking.get('deltas', {})
     if (tracking.get('invalid', True) or set(totals) != set(batch['jobs'])
-            or tracking.get('last') != [area, minutes]
-            or any(not isinstance(v, list) or len(v) != 2 or min(v) <= 0 for v in totals.values())
-            or not math.isclose(sum(v[0] for v in totals.values()), area, abs_tol=1e-6)
-            or not math.isclose(sum(v[1] for v in totals.values()), minutes, abs_tol=1e-6)):
+            or tracking.get('last', [None])[0] != area
+            or any(not isinstance(v, list) or len(v) != 2 or v[0] <= 0 for v in totals.values())
+            or not math.isclose(sum(v[0] for v in totals.values()), area, abs_tol=1e-6)):
         return {}, None
-    return totals, 'reconciled_segment_counters'
+    time_valid = (minutes is not None and tracking['last'][1] == minutes
+                  and math.isclose(sum(v[1] for v in totals.values()), minutes, abs_tol=1e-6))
+    return {key: [v[0], v[1] if time_valid and v[1] > 0 else None] for key, v in totals.items()}, 'reconciled_segment_counters'

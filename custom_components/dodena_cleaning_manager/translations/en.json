@@ -956,7 +956,7 @@
     },
     "clean_now": {
       "name": "Clean now",
-      "description": "Dispatch the current queue for available robots.",
+      "description": "Queue existing pending jobs for immediate processing by mop type, bypassing normal time windows and retry delays while retaining safety checks.",
       "fields": {
         "robot": {
           "name": "Robot",

@@ -5,7 +5,7 @@ const TEXT = {
   de: {
     title: 'Reinigungsplanung', normal: 'Normal', due: 'Fällig', overdue: 'Überfällig',
     waiting: 'Wartet', active: 'Auftrag aktiv', station: 'Stationsaktivität',
-    interrupting: 'Abbruch', review: 'Prüfung nötig', immediate: 'Sofort', paused: 'Pausiert',
+    interrupting: 'Abbruch', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
     disabled: 'Ohne Intervall', unknown: 'Fällig ohne Historie', autoOff: 'Automatik aus',
     last: 'Letzte', next: 'Fällig', earliest: 'Frühester Start', now: 'Jetzt',
     interval: 'Intervall', lastMarker: 'Letzte Reinigung', dueMarker: 'Fälligkeit',
@@ -13,7 +13,7 @@ const TEXT = {
     empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzter Versuch fehlgeschlagen',
     vacuum: 'Saugen fällig', mop: 'Wischen fällig', anchor: 'Intervallbeginn',
     forecast: 'Frühester Start = mögliche Sammelprüfung, kein fest gebuchter Termin.',
-    learning: 'Lernphase', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
+    learning: 'Lernphase', estimatedArea: 'Geschätzte Fläche', learnedArea: 'Gelernte Fläche', configuredArea: 'Hinterlegte Fläche',
     samples: 'Lernmessungen', lastSample: 'Letzte Lernmessung', minutes: 'Min.',
     learningIssue: 'Lernhinweis', unverified_completion: 'Abschluss nicht bestätigt',
     missing_history: 'Passender Verlauf fehlt', unverified_history: 'Verlauf nicht eindeutig erfolgreich',
@@ -27,7 +27,7 @@ const TEXT = {
   en: {
     title: 'Cleaning plan', normal: 'Normal', due: 'Due', overdue: 'Overdue',
     waiting: 'Waiting', active: 'Job active', station: 'Station activity',
-    interrupting: 'Interrupting', review: 'Review required', immediate: 'Priority', paused: 'Paused',
+    interrupting: 'Interrupting', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
     disabled: 'No interval', unknown: 'Due without history', autoOff: 'Automatic off',
     last: 'Last', next: 'Due', earliest: 'Earliest start', now: 'Now',
     interval: 'Interval', lastMarker: 'Last cleaning', dueMarker: 'Due date',
@@ -35,7 +35,7 @@ const TEXT = {
     empty: 'No rooms configured.', open: 'Open', failed: 'Last attempt failed',
     vacuum: 'Vacuum due', mop: 'Mop due', anchor: 'Interval start',
     forecast: 'Earliest start = possible batch check, not a booked start time.',
-    learning: 'Learning', learnedArea: 'Learned area', configuredArea: 'Configured area',
+    learning: 'Learning', estimatedArea: 'Estimated area', learnedArea: 'Learned area', configuredArea: 'Configured area',
     samples: 'Learning samples', lastSample: 'Last observation', minutes: 'min',
     learningIssue: 'Learning detail', unverified_completion: 'Completion not verified',
     missing_history: 'Matching history missing', unverified_history: 'History not confirmed successful',
@@ -246,6 +246,7 @@ class DodenaCleaningCard extends HTMLElement {
       if(row.paused) statuses.push(text.paused);
       if(row.pending) statuses.push(text.waiting);
       if(row.immediate) statuses.push(text.immediate);
+      if(row.manual_drain) statuses.push(text.manualDrain);
       if(row.activity && text[row.activity]) statuses.push(text[row.activity]);
       if(row.automatic_enabled===false) statuses.push(text.autoOff);
       if(row.last_result==='failed') statuses.push(text.failed);
@@ -257,6 +258,7 @@ class DodenaCleaningCard extends HTMLElement {
       if (learning && typeof learning==='object') {
         const values=[];
         if(typeof learning.area==='number' && Number.isFinite(learning.area)) values.push(measure(learning.area,'m²'));
+        else if(typeof learning.area_estimate==='number' && Number.isFinite(learning.area_estimate)) values.push(`≈ ${measure(learning.area_estimate,'m²')}`);
         if(typeof learning.minutes==='number' && Number.isFinite(learning.minutes)) values.push(measure(learning.minutes,text.minutes));
         add(button,'span','status learning',values.length?values.join(' · '):text.learning);
       }
@@ -289,6 +291,8 @@ class DodenaCleaningCard extends HTMLElement {
         }
         if(learning && typeof learning==='object') {
           add(details,'span','',`${text.learnedArea}: ${measure(learning.area,'m²')}`);
+          if(typeof learning.area_estimate==='number' && Number.isFinite(learning.area_estimate))
+            add(details,'span','',`${text.estimatedArea}: ≈ ${measure(learning.area_estimate,'m²')}`);
           add(details,'span','',`${text.configuredArea}: ${measure(learning.configured_area,'m²')}`);
           for(const mode of ['sweeping','mopping','sweeping_and_mopping','mopping_after_sweeping'])
             add(details,'span','',`${text[mode]}: ${measure(learning.durations?.[mode],text.minutes)}`);
@@ -310,7 +314,12 @@ class DodenaCleaningCard extends HTMLElement {
       const items=Object.entries(replacement).filter(([key,item])=>['main_brush','side_brush','filter','dust_bag'].includes(key) && item && (item.required || (Array.isArray(item.warnings) && item.warnings.length)));
       if(!items.length && !Object.keys(channels).length) continue;
       const section=add(card,'div','maintenance-section');
-      add(section,'div','maintenance-title',`${text.maintenance} · ${hass.states?.[resource.robot]?.attributes?.friendly_name || resource.robot}`);
+      const name = hass.states?.[resource.robot]?.attributes?.friendly_name || resource.robot;
+      const words = name.trim().split(/\s+/);
+      const half = words.length / 2;
+      const label = Number.isInteger(half) && words.slice(0, half).join(' ') === words.slice(half).join(' ')
+        ? words.slice(0, half).join(' ') : name;
+      add(section,'div','maintenance-title',`${text.maintenance} · ${label}`);
       for(const [key,item] of items) add(section,'div',`status ${item.required?'overdue':''}`,`${text[key]}: ${item.required?text.replace:text.check}`);
       if(Object.keys(channels).length) add(section,'div','maintenance-title',text.detergent);
       for(const key of ['detergent_a','detergent_b','detergent_c']) {

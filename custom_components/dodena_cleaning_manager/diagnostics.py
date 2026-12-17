@@ -38,6 +38,14 @@ async def async_get_config_entry_diagnostics(hass, entry):
         for key in ('completed', 'skipped', 'observed_segments'):
             values = segment_set(evidence.get(key))
             row['evidence'][key] = sorted(values) if values is not None else None
+        conflict = evidence.get('room_conflict') or {}
+        row['room_conflict'] = {'field': scalar(conflict.get('field')),
+                                'segments': sorted(segment_set(conflict.get('segments')) or [])}
+        row['delivery_confirmed_by_observation'] = scalar(evidence.get('delivery_confirmed_by_observation'))
+        row['manual_pending_count'] = sum(1 for v in manager.state.get('manual_queue', {}).values()
+                                          if v.get('robot') in (None, robot))
+        row['dispatch_cooldown'] = {key: scalar(manager.state.get('dispatch_cooldowns', {}).get(robot, {}).get(key))
+                                    for key in ('at', 'code')}
         row['learning_sources'] = sorted(snapshot.get('learning_sources', {}))
         row['learning_issues'] = [scalar(room.get('room_learning_issue'))
                                   for key, room in manager.state['rooms'].items()

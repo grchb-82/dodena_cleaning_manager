@@ -25,7 +25,10 @@ def safely_docked(snapshot):
             and snapshot.get('wash_status') in ('idle', 'drying')
             and snapshot.get('empty_status') == 'idle'
             and snapshot.get('active_segments') in (None, [], ())
-            and all(snapshot.get(key) is False for key in BUSY_FLAGS))
+            and all(snapshot.get(key) is False or
+                    (key not in ('started', 'running', 'paused', 'returning', 'segment_cleaning')
+                     and key not in snapshot.get('busy_supported', BUSY_FLAGS)
+                     and snapshot.get(key) is None) for key in BUSY_FLAGS))
 
 
 def old_enough(batch, now):
@@ -43,7 +46,7 @@ def observe(batch, snapshot, now):
                               and evidence.get('awaiting_late_room_evidence') is True
                               and recorded_segment_command(batch))
     if (batch.get('status') not in ('sent', 'uncertain') or not old_enough(batch, now)
-            or startup_pending(batch, now) or not safely_docked(snapshot) or awaiting_late_evidence):
+            or startup_pending(batch, now) or not safely_docked(snapshot)):
         batch.pop('recovery_dock', None)
         return False
     # A new history observation or review state is progress, not continued
@@ -61,7 +64,7 @@ def observe(batch, snapshot, now):
     batch['recovery_dock'] = {'first': first.isoformat(), 'last': now,
                               'map_id': snapshot['map_id'], 'count': snapshot['count'],
                               'history_at': history_at, 'review': review}
-    return (current - first).total_seconds() >= DOCK_SECONDS
+    return (current - first).total_seconds() >= (3 * DOCK_SECONDS if awaiting_late_evidence else DOCK_SECONDS)
 
 
 def stalled_wait(batch, snapshot, now):

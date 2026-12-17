@@ -11,7 +11,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
-from . import mop_batches
+from . import mop_batches, dispatch_recovery, manual_queue
 from .const import DOMAIN
 from .planning import STATION_WAIT
 from . import room_learning
@@ -112,6 +112,7 @@ class Manager:
             batch['resumed_at'] = resumed_at  # None until CoreState.running
             if batch.get('learning_profiles'):
                 batch['learning_interrupted'] = True
+        next_state['manual_queue'] = manual_queue.valid(next_state, self.rooms)
         immediate.reset_observations(next_state)
         self.resources.load(next_state)
         await self.commit(next_state)
@@ -418,6 +419,12 @@ class Manager:
                 snapshot = self.telemetry(robot)
                 self.resources.observe(batch, robot, snapshot)
                 successful = completion.evaluate(batch, snapshot, now.isoformat())
+                if batch.get('evidence', {}).get('delivery_confirmed_by_observation'):
+                    issue = state.get('start_errors', {}).get(robot, {})
+                    if issue.get('batch_id') == batch['id'] and issue.get('code') == 'dispatch_uncertain':
+                        state['start_errors'].pop(robot, None)
+                    for key in batch['jobs']:
+                        state.get('immediate_requests', {}).pop(key, None)
                 try:
                     if (evidence.get('matched') and snapshot.get('state') == 'cleaning'
                             and completion.segment_set(snapshot.get('active_segments')) ==
@@ -526,17 +533,19 @@ class Manager:
                 async_dispatcher_send(self.hass, self.signal)
             await mop_sequence.restore(self, only_robot)
             await immediate.advance(self, utcnow(), only_robot)
+            await self.advance_manual_queue(only_robot)
 
     async def notify_completion_reviews(self, previous, state):
         """One notification per blocked batch, updated after safe release."""
         current = state.get('completion_errors', {})
         for robot, old in previous.get('completion_errors', {}).items():
-            if (old.get('blocked_queue') and not old.get('recovered')
-                    and old.get('batch_id') != current.get(robot, {}).get('batch_id')):
+            if (old.get('blocked_queue') or old.get('recovered')) and old.get('batch_id') != current.get(robot, {}).get('batch_id'):
                 try:
-                    await self.hass.services.async_call('persistent_notification', 'dismiss', {
-                        'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{old["batch_id"]}'
-                    }, blocking=False)
+                    for notification_id in (f'{DOMAIN}_{self.entry.entry_id}_{old["batch_id"]}',
+                                            f'{DOMAIN}_{self.entry.entry_id}_{robot}_completion'):
+                        await self.hass.services.async_call('persistent_notification', 'dismiss', {
+                            'notification_id': notification_id
+                        }, blocking=False)
                 except Exception:
                     _LOGGER.exception('Unable to dismiss resolved completion review: %s', robot)
         for robot, issue in state.get('completion_errors', {}).items():
@@ -559,7 +568,7 @@ class Manager:
                               'Queue blocked by an unresolved cleaning batch.')
                     message = f'{prefix} {describe(issue, language)}'
                 await self.hass.services.async_call('persistent_notification', 'create', {
-                    'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{issue["batch_id"]}',
+                    'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{robot}_completion',
                     'title': 'DODENA Cleaning Manager',
                     'message': f'{robot}: {message} {names}',
                 }, blocking=False)
@@ -644,6 +653,7 @@ class Manager:
             model.collect_due(state, self.rooms, utcnow())
             await self.commit(state)
             await immediate.advance(self, utcnow())
+            await self.advance_manual_queue()
             if not self.state['enabled']:
                 return
             await self.dispatch(slot=slot)
@@ -655,8 +665,56 @@ class Manager:
                 raise HomeAssistantError('Cleaning Manager is unloading or being configured')
             if robot is not None and robot not in self.assigned_robots():
                 raise HomeAssistantError('Unknown assigned robot')
-            await immediate.advance(self, utcnow(), robot)
-            await self.dispatch(only_robot=robot)
+            state = deepcopy(self.state)
+            manual_queue.request(state, self.rooms, robot)
+            # A deliberate button press permits a new attempt after a known interface rejection.
+            for target in self.assigned_robots():
+                if robot is None or robot == target:
+                    state.get('dispatch_cooldowns', {}).pop(target, None)
+            if state != self.state:
+                await self.commit(state)
+            await self.advance_manual_queue(robot, report=True)
+
+    async def advance_manual_queue(self, only_robot=None, *, report=False):
+        """Drain only the captured request IDs; an attempted job is never auto-retried here."""
+        intents = manual_queue.valid(self.state, self.rooms)
+        if intents != self.state.get('manual_queue', {}):
+            state = deepcopy(self.state)
+            state['manual_queue'] = intents
+            await self.commit(state)
+        if (not intents or self.hass.state is not CoreState.running or self.closing
+                or self.configuration_pending or not self.configuration_is_current()):
+            return
+        for robot in self.assigned_robots():
+            if only_robot is not None and robot != only_robot:
+                continue
+            intents = manual_queue.valid(self.state, self.rooms)
+            keys = set()
+            for key, intent in intents.items():
+                target = intent.get('robot')
+                if target is None:
+                    target = next((mapping['vacuum'] for mapping in room_config.mappings(self.rooms[key])
+                                   if self.mapping_valid(mapping) and (mapping['vacuum'] in self.state['active']
+                                        or self.adapter.immediate_ready(mapping['vacuum']))), None)
+                if target == robot and (report or manual_queue.attempt_allowed(intent, utcnow())):
+                    keys.add(key)
+            if not keys or robot in self.state['active'] or robot in immediate.reserved_robots(self.state):
+                continue
+            if not dispatch_recovery.retry_allowed(self.state.get('dispatch_cooldowns', {}).get(robot, {}), utcnow()):
+                continue
+            if not self.adapter.immediate_ready(robot) and not report:
+                continue
+            if not report and not any(self.mapping_valid(mapping) for key in keys
+                                      for mapping in room_config.mappings(self.rooms[key]) if mapping['vacuum'] == robot):
+                continue
+            await self.dispatch(only_robot=robot, only_rooms=keys, drain=True)
+            if robot not in self.state['active']:
+                # Preparation may fail before reservation; do not spin on bad settings.
+                state = deepcopy(self.state)
+                for key in keys & set(manual_queue.valid(state, self.rooms)):
+                    state['manual_queue'][key]['last_attempt'] = utcnow()
+                if state != self.state:
+                    await self.commit(state)
 
     def enqueue_override(self, state, key, changes, urgent=False):
         """Queue a validated one-time profile, without replacing incompatible work."""
@@ -839,7 +897,7 @@ class Manager:
             del batch['jobs'][key]
         return batch
 
-    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False):
+    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False, drain=False):
         """Shared dispatch path; caller must hold the coordinator lock."""
         await mop_sequence.restore(self, only_robot)
         # Freeze one deterministic assignment per room for this window.
@@ -852,23 +910,30 @@ class Manager:
             planning_state = deepcopy(self.state)
             for key in only_rooms:
                 planning_state['rooms'][key]['enabled'] = True
-        ready = getattr(self.adapter, 'immediate_ready', self.adapter.ready) if force else self.adapter.ready
+        ready = getattr(self.adapter, 'immediate_ready', self.adapter.ready) if force or drain else self.adapter.ready
+        def permitted(robot):
+            return dispatch_recovery.retry_allowed(self.state.get('dispatch_cooldowns', {}).get(robot, {}), utcnow())
         effective = room_config.effective_rooms(
             self.rooms, planning_state, ready,
             lambda mapping: (force and mapping['vacuum'] == only_robot or not force
                              and mapping['vacuum'] not in immediate.reserved_robots(self.state)
-                             and self.start_allowed(mapping['vacuum']))
+                             and (drain or self.start_allowed(mapping['vacuum'])))
+                            and (not drain or mapping['vacuum'] == only_robot)
+                            and permitted(mapping['vacuum'])
                             and mapping['vacuum'] not in mop_sequence.records(self.state)
                             and self.mapping_valid(mapping))
         if not force:
             for key in immediate.requests(self.state):
                 if key in effective:
                     effective[key].update(vacuum='', segment=0)
+            if not drain:
+                for key in manual_queue.valid(self.state, self.rooms):
+                    effective[key].update(vacuum='', segment=0)
         # Filter before planning, including speculative lookahead candidates.
         # Only the explicit single-room action may opt out of its room window.
         manual_room = slot is None and only_rooms is not None and len(only_rooms) == 1
         future_rooms = dict(effective)
-        allowed = {key for key in effective if (force and key in only_rooms) or self.room_start_allowed(
+        allowed = {key for key in effective if ((force or drain) and key in only_rooms) or self.room_start_allowed(
             key, manual=manual_room and key in only_rooms)}
         for key in set(effective) - allowed:
             effective[key] = {**effective[key], 'vacuum': '', 'segment': 0}
@@ -876,9 +941,11 @@ class Manager:
         # mutating or discarding their pending requests.
         blocked = deepcopy(self.state)
         reasons = dispatch_diagnostics.blocked_requests(
-            self.rooms, self.state, effective, self.start_allowed, self.mapping_valid,
+            self.rooms, self.state, effective, (lambda robot: True) if drain else self.start_allowed, self.mapping_valid,
             only_robot=only_robot, only_rooms=allowed if only_rooms is None else allowed & only_rooms)
         for (robot, code, detail), keys in reasons.items():
+            if not permitted(robot):
+                continue
             self.record_start_error(blocked, robot, code, detail, keys)
         if blocked != self.state:
             await self.commit(blocked)
@@ -899,7 +966,7 @@ class Manager:
                                         'Scheduled dispatch minute elapsed before reservation', keys)
                 await self.commit(state)
                 continue
-            window_open = force or self.start_allowed(robot)
+            window_open = force or drain or self.start_allowed(robot)
             if not window_open or not ready(robot):
                 state = deepcopy(self.state)
                 code = 'robot_not_ready' if window_open else 'outside_window'
@@ -968,6 +1035,8 @@ class Manager:
                     batch['evidence'] = evidence
             if not batch.get('evidence'):
                 batch['completion_review'] = 'no_usable_baseline'
+            if drain:
+                manual_queue.consume(state, batch['jobs'])
             await self.commit(state)  # Durable before external side effect.
             # Saving yields control; the device may have started elsewhere.
             # No command was attempted yet, so restoring the jobs is safe.
@@ -983,9 +1052,9 @@ class Manager:
                     guard_failure = 'home_assistant_stopping'
                 elif slot is not None and not self.window_is_open(slot):
                     guard_failure = 'dispatch_minute_expired'
-                elif not force and not self.start_allowed(robot):
+                elif not force and not drain and not self.start_allowed(robot):
                     guard_failure = 'outside_window'
-                elif not force and any(not self.room_start_allowed(key, manual=manual_room and key in only_rooms)
+                elif not force and not drain and any(not self.room_start_allowed(key, manual=manual_room and key in only_rooms)
                          for key in batch['jobs']):
                     guard_failure = 'room_timing_closed'
                 elif not ready(robot):
@@ -1084,37 +1153,76 @@ class Manager:
                 continue
             self.external_learning.forget(robot)
             command_at = utcnow()
-            learning_profiles, learning_modes = {}, {}
+            learning_profiles, learning_modes, learning_passes = {}, {}, {}
             try:
                 snapshot = self.telemetry(robot)
                 learning_profiles, learning_modes = room_learning.capture_profiles(
                     self, robot, effective, batch, snapshot)
+                learning_passes = room_learning.capture_passes(self, robot, batch)
             except Exception:
                 _LOGGER.exception('Unable to capture optional learning profile for %s', robot)
             resource_batch = {}
             if self.resources.enabled(robot):
                 resource_batch = deepcopy(batch)
                 self.resources.begin(resource_batch, robot, self.telemetry(robot), effective)
+            state = deepcopy(self.state)
+            intent = state['active'][robot]
+            intent.update(command_at=command_at, dispatch_service='dreame_vacuum.vacuum_clean_segment',
+                          learning_profiles=learning_profiles, learning_modes=learning_modes, learning_passes=learning_passes)
+            for key in ('resource_observation','resource_profile','resource_detergent','resource_interrupted'):
+                if key in resource_batch:
+                    intent[key] = resource_batch[key]
+            await self.commit(state)
+            if not guard():
+                state = deepcopy(self.state)
+                model.resolve(state, robot, batch['id'], [], utcnow())
+                for key in batch['early_rooms']:
+                    state['rooms'][key] = before_reservation['rooms'][key]
+                self.record_start_error(state, robot, guard_failure or 'guard_failed',
+                                        'Dispatch guard changed before service call', batch['jobs'], batch)
+                await self.commit(state)
+                await mop_sequence.restore(self, robot)
+                continue
             _LOGGER.info('Batch %s: sending dreame_vacuum.vacuum_clean_segment to %s; map=%s segments=%s',
                          batch['id'], robot, sorted(str(value) for value in map_ids), segments)
             try:
                 async with asyncio.timeout(30):
                     await self.adapter.send(robot, segments)
             except Exception as exc:
-                _LOGGER.exception('Batch %s: dispatch uncertain; manual review required', batch['id'])
+                if dispatch_recovery.signature_rejected(exc):
+                    state = deepcopy(self.state)
+                    at = utcnow()
+                    outcomes = {key: {'result': 'failed', 'code': 'dreame_signature_incompatible',
+                                      'at': at, 'source': 'dispatch'} for key in batch['jobs']}
+                    model.resolve(state, robot, batch['id'], [], at, outcomes=outcomes)
+                    for key in batch['early_rooms']:
+                        state['rooms'][key] = before_reservation['rooms'][key]
+                    self.record_start_error(state, robot, 'dreame_signature_incompatible',
+                                            'Dreame clean_segment rejects water_stain_cleaning; update Dreame', batch['jobs'], batch)
+                    for key in batch['jobs']:
+                        state.get('immediate_requests', {}).pop(key, None)
+                    state.setdefault('dispatch_cooldowns', {})[robot] = {'code': 'dreame_signature_incompatible', 'at': at}
+                    await self.commit(state)
+                    await self.notify_signature_rejection(robot)
+                    await mop_sequence.restore(self, robot)
+                    continue
+                _LOGGER.exception('Batch %s: dispatch uncertain; observing for delivery', batch['id'])
                 status = 'uncertain'
                 send_error = type(exc).__name__
             else:
                 status = 'sent'
+            had_rejection = any(self.state.get(field, {}).get(robot, {}).get('code') == 'dreame_signature_incompatible'
+                                for field in ('dispatch_cooldowns', 'start_errors'))
             state = deepcopy(self.state)
             state['active'][robot].update(status=status, command_at=command_at,
                                           dispatch_service='dreame_vacuum.vacuum_clean_segment',
-                                          learning_profiles=learning_profiles, learning_modes=learning_modes)
+                                          learning_profiles=learning_profiles, learning_modes=learning_modes, learning_passes=learning_passes)
             if resource_batch:
                 for key in ('resource_observation','resource_profile','resource_detergent','resource_interrupted'):
                     if key in resource_batch:
                         state['active'][robot][key] = resource_batch[key]
                 if status == 'uncertain':
+                    state['active'][robot]['resource_interrupted'] = True
                     self.resources.invalidate(state, robot)
             if force and status == 'sent':
                 for key in batch['jobs']:
@@ -1122,6 +1230,7 @@ class Manager:
             if status == 'uncertain':
                 self.record_start_error(state, robot, 'dispatch_uncertain', send_error, batch['jobs'], batch)
             else:
+                state.get('dispatch_cooldowns', {}).pop(robot, None)
                 if not failed and not unavailable:
                     state.get('start_errors', {}).pop(robot, None)
                 if warnings:
@@ -1132,3 +1241,22 @@ class Manager:
                 else:
                     state.get('profile_warnings', {}).pop(robot, None)
             await self.commit(state)
+            if status == 'sent' and had_rejection:
+                try:
+                    await self.hass.services.async_call('persistent_notification', 'dismiss', {
+                        'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{robot}_signature'
+                    }, blocking=False)
+                except Exception:
+                    _LOGGER.exception('Unable to dismiss resolved Dreame interface rejection')
+
+    async def notify_signature_rejection(self, robot):
+        """Use a stable notification ID so repeated failures do not stack."""
+        try:
+            language = getattr(getattr(self.hass, 'config', None), 'language', 'en')
+            issue = self.state.get('start_errors', {}).get(robot, {})
+            await self.hass.services.async_call('persistent_notification', 'create', {
+                'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{robot}_signature',
+                'title': 'DODENA Cleaning Manager', 'message': f'{robot}: {describe(issue, language)}',
+            }, blocking=False)
+        except Exception:
+            _LOGGER.exception('Unable to notify about Dreame interface rejection')
