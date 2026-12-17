@@ -101,7 +101,7 @@
       },
       "batch_policy": {
         "title": "Sammeloptimierung",
-        "description": "Automatischer Versand nur XX:30 bei Freigabe. 0 deaktiviert Flächenschwelle, Obergrenze oder Vorausschau. Optionales Startzeitfenster gilt auch manuell.",
+        "description": "Automatischer Versand wird alle 15 Minuten geprüft. 0 deaktiviert Flächenschwelle, Obergrenze oder Vorausschau. Automatischer Versand berücksichtigt die Startzeitfenster.",
         "data": {
           "enabled": "Sammeloptimierung aktiv",
           "allow_urgent": "Dringende Aufträge erlauben",

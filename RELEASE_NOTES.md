@@ -1,21 +1,19 @@
-# DODENA Cleaning Manager v0.1.25
+# v0.1.26 – Quarter-Hour Scheduling and Safe Cleaning Recovery
 
-## Historical Cleaning Reconciliation and Map-Based Learning
+## Fixes
 
-### Fixes
+- Identify stalled completion outside the dock and provide a specific warning about possible docking or mop-change obstructions. Retain the unresolved reservation until safe recovery is possible.
+- Reset stall observation when the cleaning counter or history advances; account for paused washing and station-return operations.
+- Provide actionable history-cache and map-geometry diagnostics, including missing or rejected evidence.
+- Use validated raw map pixels when optimized geometry provides incomplete segment coverage. Keep geometric areas labelled as estimates.
+- Normalize duplicated maintenance device names.
 
-- Confirm matching room batches from cached Dreame v2.0.5 history when live room results are missing, including after Home Assistant restarts and uncertain dispatches.
-- Correlate the saved map ID, requested and visited segments, fresh history, cleaning counter and normal overall completion; preserve explicit skipped, blocked and previously settled room outcomes.
-- Use the validated historical end step rather than the history start timestamp, and treat intermediate battery recharging as a normal running-job phase.
-- Allow bounded reconciliation of late history metadata before safely requeueing unresolved work.
+## Features
 
-### Adaptive learning and resource accounting
+- Evaluate automatic cleaning queues every quarter hour, at minutes 00, 15, 30 and 45, including matching collection planning and earliest-start forecasts.
+- Reconsider pending work after a fully confirmed batch when the robot becomes safely ready, subject to normal cleaning windows, batching and dispatch conditions.
+- Highlight the actual cleaning segment when reliable progress data is available, distinguish other rooms in the batch, and show reported outcomes and unresolved review states separately.
 
-- Display geometric room-area estimates from locally available saved maps and separate calibrated estimates from comparable confirmed historical batch geometry.
-- Distinguish geometric estimates, calibrated estimates, direct measurements and consistent learned areas in the planning card.
-- Use correlated historical cleaning profiles, mop-wash counts and dust-emptying counts without treating an interrupted tank cycle as a valid calibration.
-- Add compact historical evidence diagnostics. The read-only Dreame cache adapter falls back to public telemetry if compatible cached data is missing; it does not download maps or send commands to Dreame.
+## Compatibility
 
-### Installation
-
-Install over v0.1.24 and restart Home Assistant. Refresh the Lovelace resource to `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.25`. Cached historical map support targets the Dreame v2.0.5 object layout. Geometric areas are estimates, not direct coverage measurements; water consumption still requires confirmed tank cycles.
+The Dreame history bridge uses locally cached data. Missing or incompatible historical evidence is not treated as proof of a successful cleaning. An unresolved mechanical obstruction may still require manual intervention before automatic dispatch can resume.

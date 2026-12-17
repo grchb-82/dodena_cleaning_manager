@@ -101,7 +101,7 @@
       },
       "batch_policy": {
         "title": "Batch optimization",
-        "description": "Automatic dispatch only at XX:30 when released. 0 disables the area threshold, cap or lookahead. Optional start window applies to manual dispatch too.",
+        "description": "Automatic dispatch is checked every 15 minutes. 0 disables the area threshold, cap or lookahead. Automatic dispatch observes configured start windows.",
         "data": {
           "enabled": "Enable batch optimization",
           "allow_urgent": "Allow urgent requests",

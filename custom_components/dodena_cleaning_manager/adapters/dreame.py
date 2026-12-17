@@ -221,12 +221,15 @@ class DreameAdapter:
                 snapshot['wash_status'] = 'drying'
             elif all(attrs.get(key) is False for key in ('washing', 'washing_paused', 'drying')):
                 snapshot['wash_status'] = 'idle'
+        snapshot.update(self.cached_history.live_progress(entry))
         self.cached_history.enrich(entry, snapshot)
         return snapshot
 
-    def map_geometry(self, robot, map_id):
+    def map_geometry(self, robot, map_id, *, diagnostic=None):
         entry = er.async_get(self.hass).async_get(robot)
         if not entry or entry.platform != 'dreame_vacuum' or not robot.startswith('vacuum.'):
+            if diagnostic is not None:
+                diagnostic['reason'] = 'registry_identity_unavailable'
             return {}
-        return self.cached_history.geometry(entry, map_id)
+        return self.cached_history.geometry(entry, map_id, diagnostic=diagnostic)
 

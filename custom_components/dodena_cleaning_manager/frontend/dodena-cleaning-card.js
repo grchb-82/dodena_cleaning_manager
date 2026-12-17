@@ -4,7 +4,7 @@ const HOUR = 3600000;
 const TEXT = {
   de: {
     title: 'Reinigungsplanung', normal: 'Normal', due: 'Fällig', overdue: 'Überfällig',
-    waiting: 'Wartet', active: 'Auftrag aktiv', station: 'Stationsaktivität',
+    waiting: 'Wartet', active: 'Im Sammelauftrag', cleaning: 'Wird gerade gereinigt', reported_complete: 'Raumabschluss gemeldet', reported_skipped: 'Überspringen gemeldet', station: 'Stationsaktivität',
     interrupting: 'Abbruch', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
     disabled: 'Ohne Intervall', unknown: 'Fällig ohne Historie', autoOff: 'Automatik aus',
     last: 'Letzte', next: 'Fällig', earliest: 'Frühester Start', now: 'Jetzt',
@@ -26,7 +26,7 @@ const TEXT = {
   },
   en: {
     title: 'Cleaning plan', normal: 'Normal', due: 'Due', overdue: 'Overdue',
-    waiting: 'Waiting', active: 'Job active', station: 'Station activity',
+    waiting: 'Waiting', active: 'In active batch', cleaning: 'Cleaning now', reported_complete: 'Room completion reported', reported_skipped: 'Room skip reported', station: 'Station activity',
     interrupting: 'Interrupting', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
     disabled: 'No interval', unknown: 'Due without history', autoOff: 'Automatic off',
     last: 'Last', next: 'Due', earliest: 'Earliest start', now: 'Now',
@@ -120,7 +120,10 @@ ha-card{padding:14px 12px;box-sizing:border-box;color:var(--primary-text-color);
 .name{font-size:12px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .status{font-size:10px;line-height:1.3;overflow-wrap:anywhere;color:var(--secondary-text-color)}
 .status.overdue{color:var(--error-color,#d34444);font-weight:600}
-.status.active{color:var(--active)}
+.status.active{color:var(--earliest)}
+.status.cleaning{color:var(--active);font-weight:700}
+.status.reported_complete{color:var(--normal)}
+.status.reported_skipped,.status.review{color:var(--error-color,#d34444);font-weight:600}
 .chart-cell{padding:5px 2px 3px;display:flex;flex-direction:column;justify-content:center;gap:3px}
 .plot{position:relative;height:19px;border-radius:3px;background:var(--secondary-background-color,rgba(127,127,127,.09));overflow:hidden}
 .gridline,.nowline{position:absolute;top:0;bottom:0;border-left:1px solid var(--divider-color,rgba(127,127,127,.25));pointer-events:none}
@@ -253,7 +256,9 @@ class DodenaCleaningCard extends HTMLElement {
       const button=add(grid,'button','room'); button.type='button';
       button.setAttribute('aria-expanded',String(this._expanded.has(row.rowId)));
       add(button,'span','name',row.name);
-      add(button,'span',`status ${t.kind==='overdue'?'overdue':row.activity?'active':''}`,statuses.join(' · '));
+      const activityClass = ['cleaning','reported_complete','reported_skipped','review'].includes(row.activity)
+        ? row.activity : row.activity ? 'active' : t.kind==='overdue' ? 'overdue' : '';
+      add(button,'span',`status ${activityClass}`,statuses.join(' · '));
       const learning=row.learning;
       if (learning && typeof learning==='object') {
         const values=[];
@@ -316,10 +321,11 @@ class DodenaCleaningCard extends HTMLElement {
       const items=Object.entries(replacement).filter(([key,item])=>['main_brush','side_brush','filter','dust_bag'].includes(key) && item && (item.required || (Array.isArray(item.warnings) && item.warnings.length)));
       if(!items.length && !Object.keys(channels).length) continue;
       const section=add(card,'div','maintenance-section');
-      const name = hass.states?.[resource.robot]?.attributes?.friendly_name || resource.robot;
+      const rawName = resource.label || hass.states?.[resource.robot]?.attributes?.friendly_name || resource.robot;
+      const name = typeof rawName === 'string' ? rawName : resource.robot;
       const words = name.trim().split(/\s+/);
       const half = words.length / 2;
-      const label = Number.isInteger(half) && words.slice(0, half).join(' ') === words.slice(half).join(' ')
+      const label = Number.isInteger(half) && words.slice(0, half).join(' ').toLocaleLowerCase() === words.slice(half).join(' ').toLocaleLowerCase()
         ? words.slice(0, half).join(' ') : name;
       add(section,'div','maintenance-title',`${text.maintenance} · ${label}`);
       for(const [key,item] of items) add(section,'div',`status ${item.required?'overdue':''}`,`${text[key]}: ${item.required?text.replace:text.check}`);

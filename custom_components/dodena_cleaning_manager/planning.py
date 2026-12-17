@@ -1,7 +1,7 @@
 """Read-only, language-independent timeline data for the Lovelace card."""
 from datetime import timedelta
 from . import due_forecast, model, room_learning, map_learning, resource_config as rc, detergents
-from .completion import MOP_CHANGE_WAIT, informational_wait
+from .completion import MOP_CHANGE_WAIT, informational_wait, segment_set, mop_change_phase, recharging, aware_time
 from .queue_overview import review_required
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -25,16 +25,63 @@ def iso(value):
     return value.isoformat() if value is not None else None
 
 
+def room_activity(batch, snapshot, key, *, interrupting=False, now=None):
+    if interrupting:
+        return 'interrupting'
+    if review_required(batch):
+        return 'review'
+    evidence = batch.get('evidence') or {}
+    segment = batch['jobs'][key]['segment']
+    # A vendor room result is not yet a booked successful cleaning.
+    if segment in (segment_set(evidence.get('completed')) or set()):
+        return 'reported_complete'
+    if segment in (segment_set(evidence.get('skipped')) or set()):
+        return 'reported_skipped'
+    if station_wait(batch) or mop_change_phase(snapshot) or recharging(snapshot):
+        return 'station'
+    requested = {job['segment'] for job in batch['jobs'].values()}
+    active = segment_set(snapshot.get('active_segments'))
+    command = aware_time(batch.get('command_at'))
+    progress_at = snapshot.get('progress_at')
+    if (batch.get('status') == 'sent' and evidence.get('matched') is True
+            and evidence.get('invalid') is not True
+            and type(evidence.get('map_id')) is int and snapshot.get('map_id') == evidence['map_id']
+            and snapshot.get('state') == 'cleaning' and snapshot.get('running') is True
+            and snapshot.get('segment_cleaning') is True and snapshot.get('error') == 'no_error'
+            and snapshot.get('robot_state') in ('sweeping', 'mopping', 'sweeping_and_mopping', 'second_cleaning')
+            and not any(snapshot.get(flag) is True for flag in
+                        ('paused', 'returning', 'returning_to_wash', 'returning_to_empty', 'washing'))
+            and active and active <= requested and segment in active
+            and snapshot.get('current_segment') == segment
+            and snapshot.get('progress_segment') == segment
+            and command is not None and type(progress_at) in (int, float)
+            and command.timestamp() <= progress_at
+            and (now is None or progress_at <= now.timestamp())):
+        return 'cleaning'
+    return 'active'  # reserved for the running batch, not necessarily cleaning now
+
+
+def robot_label(manager, robot):
+    """Normalize only exact duplicated labels; prefer the stable entity display name."""
+    state = getattr(manager.hass, 'states', {}).get(robot)
+    name = getattr(state, 'name', None) or robot
+    words = name.split() if isinstance(name, str) else []
+    half = len(words) // 2
+    if half and len(words) == 2 * half and [w.casefold() for w in words[:half]] == [w.casefold() for w in words[half:]]:
+        return ' '.join(words[:half])
+    return ' '.join(words) or robot
+
+
 def snapshot(manager, now):
     state = manager.state
     active = {}
     for robot, batch in state['active'].items():
-        status = ('interrupting' if robot in state.get('interruptions', {}) else
-                  'review' if review_required(batch) else
-                  'station' if station_wait(batch) else 'active')
+        reader = getattr(manager, 'telemetry', None)
+        telemetry = reader(robot) if reader else {}
         for key in batch['jobs']:
             if key not in batch.get('settled', {}):
-                active[key] = status
+                active[key] = room_activity(batch, telemetry, key,
+                    interrupting=robot in state.get('interruptions', {}), now=now)
     rows = []
     for key, config in manager.rooms.items():
         room = state['rooms'][key]
@@ -82,6 +129,6 @@ def snapshot(manager, now):
                 required = any(code.endswith((':vendor_threshold', ':estimated_threshold')) for code in codes)
                 replacement[key] = {'required': required, 'warnings': codes,
                                     'last_confirmation': record['maintenance'].get(key, {}).get('at')}
-            result['resources'].append({'robot': robot, 'replacement': replacement,
+            result['resources'].append({'robot': robot, 'label': robot_label(manager, robot), 'replacement': replacement,
                 'detergent_channels': detergents.estimates(record, cfg)})
     return result

@@ -10,7 +10,8 @@ BUSY_FLAGS = ('started', 'running', 'paused', 'returning', 'returning_paused',
               'returning_to_empty_paused', 'segment_cleaning', 'zone_cleaning',
               'spot_cleaning', 'mapping', 'cruising', 'shortcut_task')
 WASH_ACTIVE = ('washing', 'paused', 'clean_add_water')
-MOP_CHANGE_STATES = ('changing_mop', 'installing_mop', 'uninstalling_mop')
+MOP_CHANGE_STATES = ('changing_mop', 'installing_mop', 'uninstalling_mop',
+                     'changing_mop_paused', 'returning_install_mop', 'returning_remove_mop')
 MOP_CHANGE_WAIT = 'waiting_for_mop_change'
 RECHARGE_WAIT = 'waiting_for_recharge'
 STARTUP_GRACE_SECONDS = 90

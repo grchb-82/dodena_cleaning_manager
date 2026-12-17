@@ -1,6 +1,6 @@
 """Read-only queue explanations and bounded calendar forecasts.
 
-A forecast describes temporal eligibility for an automatic XX:30 check,
+A forecast describes temporal eligibility for an automatic quarter-hour check,
 not a reservation, a promised start or proof of a usable profile.
 """
 from copy import deepcopy
@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import completion, model, optimizer, room_config, room_timing, windows
 from .diagnostic_messages import describe
+from .const import DISPATCH_MINUTES
 
 
 LABELS = {
@@ -41,7 +42,7 @@ def review_required(batch):
 
 
 def scheduled_slots(start, zone, *, until=None):
-    """Yield actual local XX:30 instants in UTC, up to the supplied deadline.
+    """Yield actual local quarter-hour instants in UTC, up to the supplied deadline.
 
     Search by UTC hour and the offsets at its two ends, so repeated or
     skipped hours (and fractional-hour timezones) are handled correctly.
@@ -52,10 +53,11 @@ def scheduled_slots(start, zone, *, until=None):
     for _ in range(hours):
         offsets = {hour.astimezone(zone).utcoffset(),
                    (hour + timedelta(minutes=59, seconds=59)).astimezone(zone).utcoffset()}
-        minutes = {(30 - int(offset.total_seconds() // 60)) % 60 for offset in offsets}
+        minutes = {(minute - int(offset.total_seconds() // 60)) % 60
+                   for offset in offsets for minute in DISPATCH_MINUTES}
         for minute in sorted(minutes):
             at = hour + timedelta(minutes=minute)
-            if at >= start and (until is None or at <= until) and at.astimezone(zone).minute == 30:
+            if at >= start and (until is None or at <= until) and at.astimezone(zone).minute in DISPATCH_MINUTES:
                 yield at
         hour += timedelta(hours=1)
 

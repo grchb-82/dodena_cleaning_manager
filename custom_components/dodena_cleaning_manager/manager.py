@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
 from . import mop_batches, dispatch_recovery, manual_queue
-from .const import DOMAIN
+from .const import DOMAIN, DISPATCH_MINUTES
 from .planning import STATION_WAIT
 from . import room_learning
 from .external_learning import ExternalLearning
@@ -46,6 +46,7 @@ class Manager:
         self.configuration_pending = False
         self.resources = ResourceRuntime(self)
         self.external_learning = ExternalLearning()
+        self._continuations = set()
 
     async def load(self):
         loaded = await self.store.async_load()
@@ -131,7 +132,7 @@ class Manager:
         async_dispatcher_send(self.hass, self.signal)
 
     def start(self):
-        self.unsub = async_track_time_change(self.hass, self.tick, minute=30, second=0)
+        self.unsub = async_track_time_change(self.hass, self.tick, minute=list(DISPATCH_MINUTES), second=0)
         self.monitor_unsub = async_track_time_change(self.hass, self.monitor, second=[15, 45])
         # Capture additional observations on robot updates; periodic sampling
         # remains the fallback for history/counter changes on other entities.
@@ -393,13 +394,14 @@ class Manager:
         return result
 
     async def monitor(self, now, *, only_robot=None):
-        """Reconcile results, then advance only explicit persisted immediate requests."""
+        """Reconcile results, then advance explicit requests and safe continuations."""
         async with self.lock:
             if (self.hass.state is not CoreState.running or self.closing
                     or self.configuration_pending or not self.configuration_is_current()):
                 return
             now = dt_util.utcnow()  # refresh after lock; history may have arrived while waiting
             state = deepcopy(self.state)
+            completed_robots = set()
             for robot in list(immediate.interruptions(state)):
                 if only_robot is None or robot == only_robot:
                     immediate.reconcile(self, state, robot, self.telemetry(robot), utcnow())
@@ -465,6 +467,8 @@ class Manager:
                         _LOGGER.exception('Unable to save optional room learning for %s', robot)
                     self.resources.finish(state, robot, batch, snapshot, successful, now)
                     model.resolve(state, robot, batch['id'], successful, at, outcomes=outcomes)
+                    if set(successful) == set(batch['jobs']):
+                        completed_robots.add(robot)
                     state.get('completion_errors', {}).pop(robot, None)
                     continue
                 if outcomes and not evidence.get('invalid'):
@@ -499,7 +503,8 @@ class Manager:
                 if stalled or (completion.terminal_state(snapshot) and
                       (evidence.get('invalid') or review not in (None, 'recovery_pending')
                        or batch.get('status') == 'uncertain')):
-                    code = 'completion_telemetry_stalled' if stalled else (review or 'dispatch_uncertain')
+                    code = ('undocked_completion_stalled' if stalled and batch_recovery.undocked_stall(snapshot)
+                            else 'completion_telemetry_stalled' if stalled else (review or 'dispatch_uncertain'))
                     self.record_completion_error(state, robot, code, batch, snapshot)
                     # Notify once when a stale unresolved batch prevents unrelated
                     # waiting work for this robot. Ordinary brief history delays
@@ -534,6 +539,39 @@ class Manager:
             await mop_sequence.restore(self, only_robot)
             await immediate.advance(self, utcnow(), only_robot)
             await self.advance_manual_queue(only_robot)
+            # This intent is deliberately runtime-only. On restart the normal
+            # quarter-hour scheduler is the safe fallback, not a catch-up send.
+            self._continuations.update(completed_robots)
+            await self.advance_continuations(only_robot)
+
+    async def advance_continuations(self, only_robot=None):
+        """One automatic planning attempt after a fully confirmed batch.
+
+        Use the automatic dispatch path (not manual bypass). No due collection,
+        no repeated attempts on a rejected plan, and no release of reservations.
+        Caller holds the lock. The regular scheduler remains the fallback.
+        """
+        if not self.state['enabled']:
+            self._continuations.clear()
+            return
+        for robot in sorted(self._continuations):
+            if only_robot is not None and robot != only_robot:
+                continue
+            if (self.closing or self.configuration_pending or not self.configuration_is_current()
+                    or self.hass.state is not CoreState.running):
+                return
+            if (robot in self.state['active'] or robot in immediate.reserved_robots(self.state)
+                    or not any(room.get('pending') and key in self.rooms
+                               and any(item['vacuum'] == robot for item in room_config.mappings(self.rooms[key]))
+                               for key, room in self.state['rooms'].items())):
+                self._continuations.discard(robot)
+                continue
+            if (robot in mop_sequence.records(self.state) or self.telemetry(robot).get('docked') is not True
+                    or not self.adapter.immediate_ready(robot)):
+                continue
+            self._continuations.discard(robot)
+            slot = dt_util.utcnow().replace(second=0, microsecond=0)
+            await self.dispatch(slot=slot, only_robot=robot, continuation=True)
 
     async def notify_completion_reviews(self, previous, state):
         """One notification per blocked batch, updated after safe release."""
@@ -555,7 +593,8 @@ class Manager:
             if recovered:
                 if same and old.get('recovered'):
                     continue
-            elif not issue.get('blocked_queue') or (same and old.get('blocked_queue')):
+            elif not issue.get('blocked_queue') or (same and old.get('blocked_queue')
+                    and old.get('code') == issue.get('code')):
                 continue
             try:
                 language = getattr(getattr(self.hass, 'config', None), 'language', 'en')
@@ -620,7 +659,7 @@ class Manager:
         if snapshot is not None:
             # Keep diagnostics bounded; never dump the full history or map.
             detail = {}
-            for key in ('state', 'robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'count'):
+            for key in ('state', 'robot_state', 'task_type', 'task_status', 'error', 'wash_status', 'empty_status', 'count', 'docked'):
                 value = snapshot.get(key)
                 if (type(value) is bool or type(value) is int and 0 <= value <= 10**12
                         or isinstance(value, str) and len(value) <= 80):
@@ -643,7 +682,7 @@ class Manager:
             slot = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
             if (self.hass.state is not CoreState.running or self.closing
                     or self.configuration_pending or not self.configuration_is_current()
-                    or now.minute != 30 or not self.window_is_open(slot)):
+                    or now.minute not in DISPATCH_MINUTES or not self.window_is_open(slot)):
                 return
             last_slot = self.state['last_slot']
             if last_slot and datetime.fromisoformat(last_slot) >= slot:
@@ -897,7 +936,7 @@ class Manager:
             del batch['jobs'][key]
         return batch
 
-    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False, drain=False):
+    async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False, drain=False, continuation=False):
         """Shared dispatch path; caller must hold the coordinator lock."""
         await mop_sequence.restore(self, only_robot)
         # Freeze one deterministic assignment per room for this window.
@@ -910,7 +949,15 @@ class Manager:
             planning_state = deepcopy(self.state)
             for key in only_rooms:
                 planning_state['rooms'][key]['enabled'] = True
-        ready = getattr(self.adapter, 'immediate_ready', self.adapter.ready) if force or drain else self.adapter.ready
+        if continuation:
+            if slot is None or only_robot is None or force or drain:
+                raise ValueError('Continuation requires an automatic single-robot dispatch')
+
+            def ready(robot):
+                return (self.telemetry(robot).get('docked') is True
+                        and self.adapter.immediate_ready(robot))
+        else:
+            ready = getattr(self.adapter, 'immediate_ready', self.adapter.ready) if force or drain else self.adapter.ready
         def permitted(robot):
             return dispatch_recovery.retry_allowed(self.state.get('dispatch_cooldowns', {}).get(robot, {}), utcnow())
         effective = room_config.effective_rooms(

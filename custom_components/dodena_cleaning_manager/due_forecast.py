@@ -43,7 +43,7 @@ def forecast(manager, key, now):
             policies = [optimizer.policy_for(manager.policies, item['vacuum'])
                         for item in room_config.mappings(config)
                         if not any(robot == item['vacuum'] for robot, _ in room_config.conflicts(manager.rooms))]
-            # earliest_slot excludes the current instant. A future exact XX:30
+            # earliest_slot excludes the current instant. A future exact quarter-hour
             # is eligible, so begin a microsecond before it.
             target = now if pending or due_unknown or overall is None or overall <= now else overall - timedelta(microseconds=2)
             stamp = earliest_slot(config, room, policies, target, zone)

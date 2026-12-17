@@ -42,6 +42,7 @@ GERMAN = {
     'waiting_for_telemetry': 'Warte auf verfügbare Roboterdaten.',
     'waiting_for_fresh_history': 'Warte auf einen neuen passenden Reinigungsverlauf.',
     'waiting_for_terminal_idle': 'Warte auf das Ende der Roboter- oder Stationsaktivität.',
+    'undocked_completion_stalled': 'Roboter steht außerhalb der Station ohne Reinigungsfortschritt. Einfahrt oder Moppwechsel prüfen. Auftrag bleibt aus Sicherheitsgründen reserviert.',
     'completion_telemetry_stalled': 'Abschlussdaten ändern sich nicht. Der Auftrag bleibt reserviert.',
     MOP_CHANGE_WAIT: 'Warte auf das Ende des Moppwechsels.',
     'waiting_for_recharge': 'Zwischenladung während eines laufenden Reinigungsauftrags.',
@@ -78,6 +79,8 @@ def describe(issue, language):
         return ('Der Moppwechselstatus ändert sich nicht. Der Auftrag bleibt reserviert.' if german
                 else 'The mop-change status stopped updating. The job remains reserved.')
     if not german:
+        if code == 'undocked_completion_stalled':
+            return 'Robot is idle away from the dock without cleaning progress. Check docking or the mop changer. The job remains reserved for safety.'
         if code == 'completion_unconfirmed':
             return 'Cleaning completion unverified. Unconfirmed rooms were requeued.'
         if code == 'completion_telemetry_stalled':

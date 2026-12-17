@@ -1,13 +1,13 @@
 # Commit title
 
-Fix batch completion using cached Dreame history and map-based learning
+Improve stalled cleaning recovery and quarter-hour scheduling
 
 # Commit notes
 
-- Reconcile completed room batches against locally cached Dreame history, stable map IDs, normal completion progress and matching command evidence.
-- Recover matching cleaning outcomes after restarts and uncertain delivery, preserving explicit failures and previously settled rooms.
-- Treat intermediate battery recharging as active work and allow late history evidence within bounded recovery windows.
-- Use validated historical end timestamps, cleaning profiles, mop-wash counts and dust-emptying counts.
-- Derive separately labelled geometric and calibrated room-area estimates without replacing direct observations.
-- Expose area quality and compact cache-evidence diagnostics; fall back to public telemetry when the vendor cache is unavailable.
-- Release version 0.1.25.
+- Distinguish stalled undocked robots and paused station operations from normal completion waits, preserving unresolved reservations until safe recovery.
+- Reset stall observation when completion evidence advances and expose detailed history-cache and geometry diagnostics.
+- Schedule automatic queue checks every 15 minutes and align start forecasts and collection planning with the new cadence.
+- Reconsider queued work after a fully confirmed batch when the robot is safely ready, respecting automatic dispatch conditions.
+- Fall back to decoded map geometry when optimized pixel coverage is incomplete.
+- Display current cleaning progress, reported room outcomes and unresolved review states, and normalize duplicate maintenance labels.
+- Release version 0.1.26.

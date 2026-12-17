@@ -28,7 +28,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
         row = {'robot': index, 'telemetry': {key: scalar(snapshot.get(key)) for key in
                 ('state', 'robot_state', 'task_type', 'map_id', 'count', 'task_status', 'error', 'wash_status',
                  'empty_status', 'docked', 'current_segment', 'cleaned_area', 'cleaning_time',
-                 'cleaning_mode', 'customized_cleaning', *BUSY_FLAGS)},
+                 'cleaning_mode', 'customized_cleaning', 'progress_segment', 'progress_at', *BUSY_FLAGS)},
                'batch': {key: scalar(batch.get(key)) for key in ('at', 'command_at', 'status', 'resumed_at')},
                'requested_segments': [job['segment'] for job in batch.get('jobs', {}).values()],
                'settled_segments': [batch['jobs'][key]['segment'] for key in batch.get('settled', {})],
@@ -46,6 +46,37 @@ async def async_get_config_entry_diagnostics(hass, entry):
                                           if v.get('robot') in (None, robot))
         row['dispatch_cooldown'] = {key: scalar(manager.state.get('dispatch_cooldowns', {}).get(robot, {}).get(key))
                                     for key in ('at', 'code')}
+        base_count, base_history = evidence.get('count'), evidence.get('history_at')
+        count = snapshot.get('count')
+        latest_history = max((item['timestamp'] for item in history_entries(snapshot)), default=0)
+        row['completion_progress'] = {
+            'counter_advanced': count > base_count if type(count) is int and type(base_count) is int else None,
+            'history_advanced': latest_history > base_history if type(base_history) in (int, float) else None}
+        cache = snapshot.get('cache_diagnostics') or {}
+        row['historical_cache'] = {key: scalar(cache.get(key)) for key in ('status', 'cached_maps', 'history_items')}
+        row['historical_cache']['rows'] = [{key: scalar(item.get(key)) for key in
+            ('timestamp', 'reason', 'geometry_segments')} for item in cache.get('rows', [])[:5]]
+        maps = {}
+        unmapped = 0
+        for config in manager.rooms.values():
+            for mapping in room_config.mappings(config):
+                if mapping['vacuum'] != robot:
+                    continue
+                map_id = mapping.get('map_id')
+                if type(map_id) is int:
+                    maps.setdefault(map_id, set()).add(mapping['segment'])
+                else:
+                    unmapped += 1
+        row['geometry_unmapped_count'] = unmapped
+        row['geometry'] = []
+        getter = getattr(manager.adapter, 'map_geometry', None)
+        for map_id, segments in sorted(maps.items()):
+            detail = {}
+            if getter is not None:
+                getter(robot, map_id, diagnostic=detail)
+            row['geometry'].append({'map_id': map_id, 'configured_segments': sorted(segments),
+                                    'available_segments': detail.get('segments', []),
+                                    'reason': scalar(detail.get('reason') or 'adapter_unavailable')})
         row['learning_sources'] = sorted(snapshot.get('learning_sources', {}))
         row['learning_issues'] = [scalar(room.get('room_learning_issue'))
                                   for key, room in manager.state['rooms'].items()
@@ -55,7 +86,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
         row['dock_observation'] = {key: scalar(marker.get(key)) for key in ('first', 'last', 'map_id', 'count', 'history_at', 'review')}
         wait = batch.get('completion_wait') or {}
         row['completion_wait'] = {key: scalar(wait.get(key))
-                                  for key in ('first', 'last', 'review', 'stalled', 'mop_phase')}
+                                  for key in ('first', 'last', 'review', 'stalled', 'mop_phase', 'undocked', 'count', 'history_at')}
         issue = manager.state.get('completion_errors', {}).get(robot, {})
         row['last_completion_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at', 'recovered', 'original_code')}
         for key in ('active_segments', 'completed_segments', 'skipped_segments'):

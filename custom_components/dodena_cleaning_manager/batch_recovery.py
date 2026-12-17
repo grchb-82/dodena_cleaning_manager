@@ -67,6 +67,17 @@ def observe(batch, snapshot, now):
     return (current - first).total_seconds() >= (3 * DOCK_SECONDS if awaiting_late_evidence else DOCK_SECONDS)
 
 
+def undocked_stall(snapshot):
+    """An idle, undocked robot is not proof of a cleared physical obstruction."""
+    return (snapshot.get('state') == 'idle' and snapshot.get('docked') is False
+            and snapshot.get('task_status') == 'completed'
+            and snapshot.get('error') == 'no_error'
+            and not recharging(snapshot) and mop_change_phase(snapshot) is None
+            and all(snapshot.get(key) is False for key in ('started', 'running', 'paused', 'returning'))
+            and not any(snapshot.get(key) is True for key in BUSY_FLAGS)
+            and snapshot.get('wash_status') == 'idle' and snapshot.get('empty_status') == 'idle')
+
+
 def stalled_wait(batch, snapshot, now):
     """Escalate stalled mop changes and terminal waits without releasing work."""
     current = aware_time(now)
@@ -79,15 +90,21 @@ def stalled_wait(batch, snapshot, now):
         return False
     review = batch['evidence']['review']
     marker = batch.get('completion_wait')
+    undocked = undocked_stall(snapshot)
+    count = snapshot.get('count')
+    history_at = max((row['timestamp'] for row in history_entries(snapshot)), default=0)
     first = aware_time(marker.get('first')) if isinstance(marker, dict) else None
     last = aware_time(marker.get('last')) if isinstance(marker, dict) else None
     if (first is None or last is None or not first <= last <= current
             or (current - last).total_seconds() > MAX_OBSERVATION_GAP
-            or marker.get('review') != review or marker.get('mop_phase') != mop_phase):
+            or marker.get('review') != review or marker.get('mop_phase') != mop_phase
+            or marker.get('undocked', False) != undocked
+            or marker.get('count') != count or marker.get('history_at') != history_at):
         first = current
     stalled = (current - first).total_seconds() >= STALLED_WAIT_SECONDS
     batch['completion_wait'] = {'first': first.isoformat(), 'last': now, 'review': review,
-                                'stalled': stalled, 'mop_phase': mop_phase}
+                                'stalled': stalled, 'mop_phase': mop_phase, 'undocked': undocked,
+                                'count': count, 'history_at': history_at}
     return stalled
 
 
