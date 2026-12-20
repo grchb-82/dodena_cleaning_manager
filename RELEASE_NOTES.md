@@ -2,6 +2,8 @@
 
 ## Fixes
 
+- Restore the native Home Assistant integration configuration button so room and door contact settings can be opened without a navigation loop.
+
 - Preserve queued requests and manual dispatch intents when access is lost during preparation of an unsent batch, without recording a failed cleaning or imposing a failure retry delay.
 - Prevent access-blocked priority requests from claiming a robot or interrupting an unrelated cleaning run. Keep already attempted interruption recovery separate from new cleaning requests.
 

@@ -10,7 +10,7 @@ Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** 
 - **Räume:** Raumstatus, Türfreigabe, Fälligkeit, letzte bestätigte Reinigung und Wartegründe. Administratoren können über die vorhandenen Dienste Reinigung anfordern, eine Sofortreinigung vormerken und wartende Anfragen stornieren. Sofortanforderung und Stornierung müssen bestätigt werden.
 - **Reinigungsplanung:** die interaktive Zeitachse mit Raumdetails.
 - **Wartung:** Roboterzustand, Wartungshinweise, Austauschbedarf und geschätzte Reinigungsmittelfüllstände, soweit Daten vorhanden sind.
-- **Einstellungen:** direkter Zugang zum nativen Konfigurationsdialog der Integration für Administratoren, einschließlich Türfreigabe je Raum.
+- **Einstellungen:** Zugang zur Integrationsübersicht für Administratoren. Dort auf das Zahnrad neben dem Eintrag unter **Dienste** klicken, um den nativen Konfigurationsdialog zu öffnen, einschließlich **Türfreigabe je Raum**.
 
 Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
 

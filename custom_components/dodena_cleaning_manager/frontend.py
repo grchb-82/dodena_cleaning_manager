@@ -50,7 +50,8 @@ async def register_panel(hass, entry):
             hass, webcomponent_name=PANEL_ELEMENT, frontend_url_path=PANEL_PATH,
             sidebar_title=NAME, sidebar_icon='mdi:robot-vacuum',
             module_url=PANEL_URL, require_admin=False, embed_iframe=False,
-            config={'plan_entity': plan_id}, config_panel_domain=DOMAIN,
+            # Keep HA's native options flow reachable via the configure button.
+            config={'plan_entity': plan_id},
         )
     except Exception:
         # The panel is optional presentation. A UI conflict must not prevent
