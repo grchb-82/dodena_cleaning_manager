@@ -6,7 +6,7 @@ not a reservation, a promised start or proof of a usable profile.
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from . import completion, model, optimizer, room_config, room_timing, windows, dispatch_recovery, manual_queue, immediate, mop_sequence
+from . import completion, model, optimizer, room_config, room_timing, windows, dispatch_recovery, manual_queue, immediate, mop_sequence, door_access
 from .diagnostic_messages import describe
 from .const import DISPATCH_MINUTES
 
@@ -33,12 +33,19 @@ LABELS = {
     'sequence_restore': 'Reinigungsreihenfolge wird wiederhergestellt', 'priority_reserved': 'Roboter für Sofortauftrag reserviert',
     'manual_retry': 'Manuelle Wiederholungswartezeit', 'manual_wait': 'Manuelle Abarbeitung vorgemerkt',
     'collecting': 'Sammelbedingungen noch nicht erfüllt',
+    'door_closed': 'Wartet auf Türöffnung', 'door_sensor_unavailable': 'Türsensor nicht verfügbar',
 
 }
 
 
 def label(code, language):
-    return LABELS.get(code, code) if str(language).lower().startswith('de') else code.replace('_', ' ').capitalize()
+    if str(language).lower().startswith('de'):
+        return LABELS.get(code, code)
+    if code == door_access.CLOSED:
+        return 'Waiting for door to open'
+    if code == door_access.UNKNOWN:
+        return 'Door sensor unavailable'
+    return code.replace('_', ' ').capitalize()
 
 
 def review_required(batch):
@@ -116,7 +123,7 @@ class QueueOverview:
         self.windows = {}
         self.forecasts = {}
         self.manual = manual_queue.valid(self.state, manager.rooms)
-        self.priority_robots = immediate.reserved_robots(self.state)
+        self.priority_robots = immediate.reserved_robots(self.state, manager)
 
     def policy(self, robot):
         if robot not in self.policies:
@@ -165,7 +172,8 @@ class QueueOverview:
         return {**deepcopy(item), 'blockers': codes}
 
     def pending(self, key, config, room, job):
-        blockers = []
+        access = door_access.status(self.manager.hass, config)
+        blockers = [access] if access in door_access.BLOCKERS else []
         intent = self.manual.get(key)
         drain = intent is not None
         if not model.room_enabled(self.state, key):
@@ -200,6 +208,7 @@ class QueueOverview:
         queued = model.room_timestamp(model.waiting_since(job))
         result = {
             'status': status, 'status_message': label(status, self.language),
+            'door_access': access,
             'blockers': blockers, 'blocker_messages': [label(code, self.language) for code in blockers],
             'assignment_status': assignments,
             'manual_batch_eligible': manual_eligible,

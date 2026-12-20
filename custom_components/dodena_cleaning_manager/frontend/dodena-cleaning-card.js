@@ -1,4 +1,4 @@
-/* DODENA Cleaning Manager — compact, read-only Lovelace timeline. */
+/* DODENA KATHARCH — compact, read-only Lovelace timeline. */
 const SCHEMA = 'dodena_cleaning_plan_v1';
 const HOUR = 3600000;
 const TEXT = {
@@ -12,6 +12,7 @@ const TEXT = {
     earliestMarker: 'Zeitliche Startfreigabe', noData: 'Kein verfügbarer DODENA-Planungssensor gefunden.',
     empty: 'Keine Räume konfiguriert.', open: 'Offen', failed: 'Letzte Reinigung fehlgeschlagen', unconfirmed: 'Abschluss nicht bestätigt',
     nextCheck: 'Nächste automatische Prüfung', lastCheck: 'Letzte automatische Prüfung',
+    door_open: 'Türfreigabe erteilt', door_closed: 'Wartet auf Türöffnung', door_sensor_unavailable: 'Türsensor nicht verfügbar',
     startBlock: 'Start blockiert', startCheck: 'Letzte Startprüfung', collectionCheck: 'Letzte Sammelprüfung',
     health_advisory: 'Wartungshinweis', health_blocking: 'Betriebsstörung', health_unknown: 'Fehlerstatus unbekannt',
     clean_mop_pad: 'Wischpad / Waschbrett reinigen', station_clean_water: 'Frischwassertank prüfen',
@@ -40,6 +41,7 @@ const TEXT = {
     earliestMarker: 'Earliest calendar slot', noData: 'No available DODENA planning sensor found.',
     empty: 'No rooms configured.', open: 'Open', failed: 'Last cleaning failed', unconfirmed: 'Completion unconfirmed',
     nextCheck: 'Next automatic check', lastCheck: 'Last automatic check',
+    door_open: 'Door access granted', door_closed: 'Waiting for door to open', door_sensor_unavailable: 'Door sensor unavailable',
     startBlock: 'Start blocked', startCheck: 'Last start check', collectionCheck: 'Last collection check',
     health_advisory: 'Maintenance advisory', health_blocking: 'Operational problem', health_unknown: 'Unknown fault status',
     clean_mop_pad: 'Clean mop pad / washboard', station_clean_water: 'Check clean water tank',
@@ -280,6 +282,11 @@ class DodenaCleaningCard extends HTMLElement {
       if(row.automatic_enabled===false) statuses.push(text.autoOff);
       if(row.last_result==='failed') statuses.push(row.last_result_code==='completion_unconfirmed'?text.unconfirmed:text.failed);
       const blockers=Array.isArray(row.blockers)?row.blockers.filter(v=>typeof v==='string'):[];
+      const access = ['open','door_closed','door_sensor_unavailable'].includes(row.door_access)
+        ? text[row.door_access === 'open' ? 'door_open' : row.door_access] : null;
+      const accessInBlockers = row.pending && ['door_closed','door_sensor_unavailable'].includes(row.door_access)
+        && blockers.length > 0;
+      if(access && !accessInBlockers && !row.activity) statuses.push(access);
       if(row.activity==='review' && typeof row.review_message==='string') statuses.push(row.review_message);
       else if(blockers.length) statuses.push(`${text.startBlock}: ${blockers[0]}${blockers.length>1?' (+'+(blockers.length-1)+')':''}`);
       else if(row.pending && typeof row.queue_message==='string') statuses.push(row.queue_message);
@@ -324,6 +331,7 @@ class DodenaCleaningCard extends HTMLElement {
         for(const [label,value] of [['earliest',earliest],['anchor',anchor],['vacuum',time(row.vacuum_due)],['mop',time(row.mop_due)]]) {
           add(details,'span','',`${text[label]}: ${fmt(value)}`);
         }
+        if(access && !accessInBlockers) add(details,'span','',access);
         if(blockers.length) add(details,'span','',`${text.startBlock}: ${blockers.join(' · ')}`);
         if(typeof row.last_collection_check==='string') add(details,'span','',`${text.collectionCheck}: ${fmt(time(row.last_collection_check))}`);
         if(row.last_start_issue && typeof row.last_start_issue.message==='string')
@@ -381,5 +389,5 @@ class DodenaCleaningCard extends HTMLElement {
 if (!customElements.get('dodena-cleaning-card')) customElements.define('dodena-cleaning-card',DodenaCleaningCard);
 window.customCards=window.customCards||[];
 if(!window.customCards.some(card=>card.type==='dodena-cleaning-card')) window.customCards.push({
-  type:'dodena-cleaning-card',name:'DODENA Cleaning Plan',description:'Compact room cleaning timeline',preview:true,
+  type:'dodena-cleaning-card',name:'DODENA KATHARCH – Cleaning plan',description:'Compact room cleaning timeline',preview:true,
 });

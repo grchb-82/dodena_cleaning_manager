@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight, separate_intervals
-from . import room_config, capabilities, profiles, room_timing, resource_config as rc
+from . import room_config, capabilities, profiles, room_timing, door_access, resource_config as rc
 from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
@@ -90,7 +90,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         menu = ['add', 'import_area', 'discover']
         if self.rooms:
-            menu.extend(['edit', 'room_timing_select', 'remove', 'alternative_room'])
+            menu.extend(['edit', 'room_timing_select', 'room_door_select', 'remove', 'alternative_room'])
         if self.robots:
             menu.extend(['batch_robot', 'resource_robot'])
         return self.async_show_menu(step_id='init', menu_options=menu)
@@ -322,6 +322,46 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     def room_selector(self):
         return selector.SelectSelector(selector.SelectSelectorConfig(options=[
             {'value': k, 'label': v['name']} for k, v in self.rooms.items()]))
+
+    async def async_step_room_door_select(self, user_input=None):
+        if user_input is not None:
+            if user_input['room'] not in self.rooms:
+                return await self.async_step_init()
+            self.door_key = user_input['room']
+            return await self.async_step_room_door()
+        return self.async_show_form(step_id='room_door_select', data_schema=vol.Schema({
+            vol.Required('room'): self.room_selector()}))
+
+    async def async_step_room_door(self, user_input=None):
+        rooms = self.rooms
+        if self.door_key not in rooms:
+            return await self.async_step_init()
+        room = rooms[self.door_key]
+        errors = {}
+        try:
+            current = list(door_access.sensors(room))
+        except ValueError:
+            # Allow deliberate repair of invalid persisted configuration.
+            current = []
+            errors[door_access.FIELD] = 'invalid_door_sensors'
+        if user_input is not None:
+            try:
+                values = door_access.sensors({door_access.FIELD: user_input[door_access.FIELD]})
+            except (ValueError, KeyError):
+                errors[door_access.FIELD] = 'invalid_door_sensors'
+            else:
+                if values:
+                    room[door_access.FIELD] = list(values)
+                else:
+                    room.pop(door_access.FIELD, None)
+                try:
+                    return await self.save_options(rooms)
+                except HomeAssistantError:
+                    errors['base'] = 'configuration_busy'
+        return self.async_show_form(step_id='room_door', errors=errors,
+            data_schema=vol.Schema({vol.Required(door_access.FIELD, default=current):
+                selector.EntitySelector(selector.EntitySelectorConfig(
+                    domain='binary_sensor', multiple=True))}))
 
     async def async_step_room_timing_select(self, user_input=None):
         if user_input is not None:

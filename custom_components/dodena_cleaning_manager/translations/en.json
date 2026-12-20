@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "DODENA Cleaning Manager",
+        "title": "DODENA KATHARCH",
         "description": "Add rooms flexibly after setup."
       }
     },
@@ -23,7 +23,8 @@
           "alternative_room": "Manage fallback robots",
           "import_area": "Import HA area",
           "room_timing_select": "Room windows and retries",
-          "resource_robot": "Resources and maintenance per robot"
+          "resource_robot": "Resources and maintenance per robot",
+          "room_door_select": "Door access per room"
         }
       },
       "edit": {
@@ -291,6 +292,22 @@
           "tag_detergent_c": "Detergent C refilled completely",
           "tag_detergent_c_empty": "Detergent C refilled completely from empty (calibration)"
         }
+      },
+      "room_door_select": {
+        "title": "Select room for door access",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "room_door": {
+        "title": "Door access",
+        "description": "Select the door contacts that must be open to access this room. Every selected contact must be open. Closed, unknown or unavailable contacts block every new dispatch, including priority cleaning. An empty selection disables the door check.",
+        "data": {
+          "door_sensors": "Door sensors"
+        },
+        "data_description": {
+          "door_sensors": "Select contacts whose on state means open and off means closed. A contact can be shared by multiple rooms."
+        }
       }
     },
     "error": {
@@ -310,7 +327,8 @@
       "invalid_schedule": "Invalid separate interval; an explicit cleaning mode is required.",
       "interval_conflict": "Interval changed while editing. Review the current value and retry.",
       "invalid_room_timing": "Invalid schedule or retry value. Use HH:MM; start and end must differ.",
-      "invalid_resource_settings": "Invalid resource values or duplicate NFC tag ID."
+      "invalid_resource_settings": "Invalid resource values or duplicate NFC tag ID.",
+      "invalid_door_sensors": "Select unique binary sensors."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",

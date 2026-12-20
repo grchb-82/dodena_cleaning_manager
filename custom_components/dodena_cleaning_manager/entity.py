@@ -15,7 +15,7 @@ class ManagerEntity(Entity):
         self._attr_unique_id = f'{manager.entry.entry_id}_{key or "manager"}_{kind}'
         self._attr_translation_key = kind
         label = manager.rooms[key]['name'] if key else NAME
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f'{manager.entry.entry_id}_{key or "manager"}')}, name=label, manufacturer='DODENA', model='Cleaning room' if key else 'Cleaning Manager')
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f'{manager.entry.entry_id}_{key or "manager"}')}, name=label, manufacturer='DODENA', model='Cleaning room' if key else 'KATHARCH')
 
     @property
     def room(self):

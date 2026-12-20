@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from . import robot_health
 from .queue_overview import QueueOverview, next_check
 
-from . import room_config
+from . import room_config, door_access
 from .completion import BUSY_FLAGS, history_entries, history_interrupted, segment_set
 
 
@@ -27,6 +27,9 @@ async def async_get_config_entry_diagnostics(hass, entry):
     check = next_check(now, overview.zone) if manager.state['enabled'] else None
     result = {'generated_at': now.isoformat(), 'last_check': manager.state.get('last_slot'),
               'next_check': check.isoformat() if check else None,
+              'door_access_counts': {status: sum(door_access.status(manager.hass, config) == status
+                                                 for config in manager.rooms.values())
+                                     for status in ('unconfigured', 'open', *door_access.BLOCKERS)},
               'robots': [], 'waiting_count': sum(bool(room.get('pending'))
                                                for room in manager.state['rooms'].values())}
     for index, robot in enumerate(sorted(manager.assigned_robots()), 1):
@@ -61,6 +64,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
             pending = overview.pending(key, config, room, room['pending'])
             row['queue_blockers'].append({'segment': mapping['segment'], 'map_id': mapping.get('map_id'),
                 'status': pending['status'], 'blockers': pending['blockers'],
+                'door_access': pending['door_access'],
                 'earliest_scheduled_check': pending['earliest_scheduled_check']})
         issue = manager.state.get('start_errors', {}).get(robot, {})
         row['last_start_issue'] = {key: scalar(issue.get(key)) for key in ('code', 'at')}

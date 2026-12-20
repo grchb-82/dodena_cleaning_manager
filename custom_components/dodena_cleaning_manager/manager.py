@@ -11,8 +11,8 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
-from . import mop_batches, dispatch_recovery, manual_queue
-from .const import DOMAIN, DISPATCH_MINUTES
+from . import mop_batches, dispatch_recovery, manual_queue, door_access
+from .const import DOMAIN, NAME, DISPATCH_MINUTES
 from .planning import STATION_WAIT
 from . import room_learning
 from .external_learning import ExternalLearning
@@ -42,6 +42,7 @@ class Manager:
         self.monitor_unsub = None
         self.state_unsub = None
         self.task_unsub = None
+        self.door_unsub = None
         self.closing = False
         self.configuration_pending = False
         self.resources = ResourceRuntime(self)
@@ -81,8 +82,14 @@ class Manager:
             immediate.validate_state(next_state, self.rooms)
             mop_sequence.validate_state(next_state, self.assigned_robots())
             room_config.apply_interval_updates(next_state, self.rooms)
-            for room in self.rooms.values():
+            for key, room in self.rooms.items():
                 room_timing.validate(room)
+                try:
+                    door_access.sensors(room)
+                except ValueError:
+                    # Keep monitoring active jobs and let the options flow
+                    # repair damaged access settings. Only this room is blocked.
+                    _LOGGER.warning('Invalid door sensor configuration for %s; room access blocked', key)
                 mop_sequence.toilet(room)
                 model.separate_intervals(room)
                 profiles.profile(room)
@@ -127,7 +134,7 @@ class Manager:
         await self.store.async_save(state)
         verified = await self.store.async_load()
         if self.hass.state is CoreState.stopping or verified != state:
-            raise HomeAssistantError('Cleaning Manager storage write not verified')
+            raise HomeAssistantError(f'{NAME} storage write not verified')
         self.state = state
         async_dispatcher_send(self.hass, self.signal)
 
@@ -143,7 +150,16 @@ class Manager:
             bus = getattr(self.hass, 'bus', None)
             if bus is not None:
                 self.task_unsub = bus.async_listen('dreame_vacuum_task_status', self.task_event)
+        doors = door_access.watched_entities(self.rooms)
+        if doors:
+            self.door_unsub = async_track_state_change_event(self.hass, doors, self.door_changed)
         self.resources.start()
+
+    async def door_changed(self, event):
+        """Refresh access explanations; never trigger an automatic clean from an event."""
+        if (not self.closing and not self.configuration_pending
+                and event.data.get('entity_id') in door_access.watched_entities(self.rooms)):
+            async_dispatcher_send(self.hass, self.signal)
 
     async def robot_changed(self, event):
         robot = event.data.get('entity_id')
@@ -185,6 +201,9 @@ class Manager:
         if self.state_unsub:
             self.state_unsub()
             self.state_unsub = None
+        if self.door_unsub:
+            self.door_unsub()
+            self.door_unsub = None
         if self.task_unsub:
             self.task_unsub()
             self.task_unsub = None
@@ -194,7 +213,7 @@ class Manager:
     async def mutate(self, fn):
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
-                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+                raise HomeAssistantError(f'{NAME} is unloading or being configured')
             state = deepcopy(self.state)
             result = fn(state)
             await self.commit(state)
@@ -248,8 +267,10 @@ class Manager:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
                 raise HomeAssistantError('Configuration is changing; reload and retry')
             try:
-                for room in rooms.values():
+                for key, room in rooms.items():
                     room_timing.validate(room)
+                    if room.get(door_access.FIELD, []) != self.rooms.get(key, {}).get(door_access.FIELD, []):
+                        door_access.sensors(room)
                     mop_sequence.toilet(room)
                     profiles.profile(room)
                     model.separate_intervals(room)
@@ -306,7 +327,7 @@ class Manager:
     async def resolve(self, robot, batch_id, successful):
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
-                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+                raise HomeAssistantError(f'{NAME} is unloading or being configured')
             robot_state = self.hass.states.get(robot)
             if not robot_state or robot_state.state not in ('docked', 'idle'):
                 raise HomeAssistantError('Robot must be idle or docked before resolving a batch')
@@ -523,7 +544,7 @@ class Manager:
                 if only_robot is not None and robot != only_robot:
                     continue
                 if (robot in self.state['active'] or robot in state['active']
-                        or robot in immediate.reserved_robots(state)):
+                        or robot in immediate.reserved_robots(state, self)):
                     self.external_learning.forget(robot)
                     continue
                 try:
@@ -565,7 +586,7 @@ class Manager:
             if (self.closing or self.configuration_pending or not self.configuration_is_current()
                     or self.hass.state is not CoreState.running):
                 return
-            if (robot in self.state['active'] or robot in immediate.reserved_robots(self.state)
+            if (robot in self.state['active'] or robot in immediate.reserved_robots(self.state, self)
                     or not any(room.get('pending') and key in self.rooms
                                and any(item['vacuum'] == robot for item in room_config.mappings(self.rooms[key]))
                                for key, room in self.state['rooms'].items())):
@@ -613,7 +634,7 @@ class Manager:
                     message = f'{prefix} {describe(issue, language)}'
                 await self.hass.services.async_call('persistent_notification', 'create', {
                     'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{robot}_completion',
-                    'title': 'DODENA Cleaning Manager',
+                    'title': NAME,
                     'message': f'{robot}: {message} {names}',
                 }, blocking=False)
             except Exception:
@@ -640,7 +661,7 @@ class Manager:
                         f'{name}: {count} unsuccessful cleaning attempts.')
                 await self.hass.services.async_call('persistent_notification', 'create', {
                     'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{key}',
-                    'title': 'DODENA Cleaning Manager',
+                    'title': NAME,
                     'message': f'{text} {describe(issue, language)}',
                 }, blocking=False)
             except Exception:
@@ -706,7 +727,7 @@ class Manager:
         """Dispatch current pending requests, without generating new work."""
         async with self.lock:
             if self.closing or self.configuration_pending or not self.configuration_is_current():
-                raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+                raise HomeAssistantError(f'{NAME} is unloading or being configured')
             if robot is not None and robot not in self.assigned_robots():
                 raise HomeAssistantError('Unknown assigned robot')
             state = deepcopy(self.state)
@@ -735,6 +756,8 @@ class Manager:
             intents = manual_queue.valid(self.state, self.rooms)
             keys = set()
             for key, intent in intents.items():
+                if not door_access.room_permits(self, key):
+                    continue
                 target = intent.get('robot')
                 if target is None:
                     target = next((mapping['vacuum'] for mapping in room_config.mappings(self.rooms[key])
@@ -742,7 +765,7 @@ class Manager:
                                         or self.adapter.immediate_ready(mapping['vacuum']))), None)
                 if target == robot and (report or manual_queue.attempt_allowed(intent, utcnow())):
                     keys.add(key)
-            if not keys or robot in self.state['active'] or robot in immediate.reserved_robots(self.state):
+            if not keys or robot in self.state['active'] or robot in immediate.reserved_robots(self.state, self):
                 continue
             if not dispatch_recovery.retry_allowed(self.state.get('dispatch_cooldowns', {}).get(robot, {}), utcnow()):
                 continue
@@ -751,12 +774,13 @@ class Manager:
             if not report and not any(self.mapping_valid(mapping) for key in keys
                                       for mapping in room_config.mappings(self.rooms[key]) if mapping['vacuum'] == robot):
                 continue
-            await self.dispatch(only_robot=robot, only_rooms=keys, drain=True)
+            deferred = await self.dispatch(only_robot=robot, only_rooms=keys, drain=True)
             if robot not in self.state['active']:
                 # Preparation may fail before reservation; do not spin on bad settings.
                 state = deepcopy(self.state)
-                for key in keys & set(manual_queue.valid(state, self.rooms)):
-                    state['manual_queue'][key]['last_attempt'] = utcnow()
+                for key in (keys - (deferred or set())) & set(manual_queue.valid(state, self.rooms)):
+                    if door_access.room_permits(self, key):
+                        state['manual_queue'][key]['last_attempt'] = utcnow()
                 if state != self.state:
                     await self.commit(state)
 
@@ -778,7 +802,7 @@ class Manager:
     def check_manual(self):
         if (self.closing or self.configuration_pending or not self.configuration_is_current()
                 or self.hass.state is CoreState.stopping):
-            raise HomeAssistantError('Cleaning Manager is unloading or being configured')
+            raise HomeAssistantError(f'{NAME} is unloading or being configured')
 
     async def clean_room_now(self, key, override=None):
         """Explicit priority action: persist before stopping or starting a robot."""
@@ -941,6 +965,19 @@ class Manager:
             del batch['jobs'][key]
         return batch
 
+    def rollback_unsent(self, state, robot, batch, before_reservation, code):
+        """Restore requests after a proven pre-service cancellation."""
+        model.resolve(state, robot, batch['id'], [], utcnow())
+        for key in batch['early_rooms']:
+            state['rooms'][key] = before_reservation['rooms'][key]
+        if code in door_access.BLOCKERS:
+            # Manual intents were consumed at reservation time, but no cleaning
+            # command was attempted. Preserve their original request identities.
+            previous = before_reservation.get('manual_queue', {})
+            for key in batch['jobs']:
+                if key in previous:
+                    state.setdefault('manual_queue', {})[key] = deepcopy(previous[key])
+
     async def dispatch(self, *, slot=None, only_robot=None, only_rooms=None, force=False, drain=False, continuation=False):
         """Shared dispatch path; caller must hold the coordinator lock."""
         await mop_sequence.restore(self, only_robot)
@@ -976,7 +1013,7 @@ class Manager:
         effective = room_config.effective_rooms(
             self.rooms, planning_state, ready,
             lambda mapping: (force and mapping['vacuum'] == only_robot or not force
-                             and mapping['vacuum'] not in immediate.reserved_robots(self.state)
+                             and mapping['vacuum'] not in immediate.reserved_robots(self.state, self)
                              and (drain or self.start_allowed(mapping['vacuum'])))
                             and (not drain or mapping['vacuum'] == only_robot)
                             and permitted(mapping['vacuum'])
@@ -989,12 +1026,18 @@ class Manager:
             if not drain:
                 for key in manual_queue.valid(self.state, self.rooms):
                     effective[key].update(vacuum='', segment=0)
+        # Door access applies to every dispatch path and to all speculative
+        # candidates. A closed door is a queue condition, not a start failure.
+        door_deferred = {key for key in effective if not door_access.room_permits(self, key)}
+        for key in door_deferred:
+            effective[key] = {**effective[key], 'vacuum': '', 'segment': 0}
         # Filter before planning, including speculative lookahead candidates.
         # Only the explicit single-room action may opt out of its room window.
         manual_room = slot is None and only_rooms is not None and len(only_rooms) == 1
         future_rooms = dict(effective)
-        allowed = {key for key in effective if ((force or drain) and key in only_rooms) or self.room_start_allowed(
-            key, manual=manual_room and key in only_rooms)}
+        allowed = {key for key in effective if key not in door_deferred
+                   and (((force or drain) and key in only_rooms) or self.room_start_allowed(
+                       key, manual=manual_room and key in only_rooms))}
         for key in set(effective) - allowed:
             effective[key] = {**effective[key], 'vacuum': '', 'segment': 0}
         # Report rooms that could not even reach batch planning, without
@@ -1022,6 +1065,15 @@ class Manager:
                     or self.hass.state is CoreState.stopping
                     or not self.configuration_is_current()):
                 break
+            # Earlier groups and storage writes can yield to updated contacts.
+            newly_blocked = {key for key in effective if not door_access.room_permits(self, key)}
+            door_deferred.update(newly_blocked)
+            for key in newly_blocked:
+                effective[key] = {**effective[key], 'vacuum': '', 'segment': 0}
+                future_rooms[key] = {**future_rooms[key], 'vacuum': '', 'segment': 0}
+            keys = [key for key in keys if key not in newly_blocked]
+            if not keys:
+                continue
             if slot is not None and not self.window_is_open(slot):
                 state = deepcopy(self.state)
                 self.record_start_error(state, robot, 'dispatch_minute_expired',
@@ -1118,6 +1170,10 @@ class Manager:
                     guard_failure = 'configuration_changed'
                 elif self.hass.state is CoreState.stopping:
                     guard_failure = 'home_assistant_stopping'
+                elif (contact_blocker := door_access.first_blocker(
+                        self.hass, (self.rooms[key] for key in batch['jobs']))) is not None:
+                    guard_failure = contact_blocker
+                    door_deferred.update(batch['jobs'])
                 elif slot is not None and not self.window_is_open(slot):
                     guard_failure = 'dispatch_minute_expired'
                 elif not force and not drain and not self.start_allowed(robot):
@@ -1207,15 +1263,14 @@ class Manager:
                     failure_code = 'mop_sequence_not_confirmed'
                     failure_detail = str(exc)[:240] if isinstance(exc, ProfileError) else type(exc).__name__
                     batch = self.state['active'][robot]
-            if not prepared or not guard():
+            if not guard() or not prepared:
                 state = deepcopy(self.state)
-                model.resolve(state, robot, batch['id'], [], utcnow())
-                for key in batch['early_rooms']:
-                    state['rooms'][key] = before_reservation['rooms'][key]
-                detail = (self.readiness_detail(robot) if guard_failure == 'robot_not_ready'
-                          else (guard_failure or failure_detail))
-                self.record_start_error(state, robot, guard_failure or failure_code,
-                                        detail, batch['jobs'], batch)
+                self.rollback_unsent(state, robot, batch, before_reservation, guard_failure)
+                if guard_failure not in door_access.BLOCKERS:
+                    detail = (self.readiness_detail(robot) if guard_failure == 'robot_not_ready'
+                              else (guard_failure or failure_detail))
+                    self.record_start_error(state, robot, guard_failure or failure_code,
+                                            detail, batch['jobs'], batch)
                 await self.commit(state)
                 await mop_sequence.restore(self, robot)
                 continue
@@ -1243,11 +1298,10 @@ class Manager:
             await self.commit(state)
             if not guard():
                 state = deepcopy(self.state)
-                model.resolve(state, robot, batch['id'], [], utcnow())
-                for key in batch['early_rooms']:
-                    state['rooms'][key] = before_reservation['rooms'][key]
-                self.record_start_error(state, robot, guard_failure or 'guard_failed',
-                                        'Dispatch guard changed before service call', batch['jobs'], batch)
+                self.rollback_unsent(state, robot, batch, before_reservation, guard_failure)
+                if guard_failure not in door_access.BLOCKERS:
+                    self.record_start_error(state, robot, guard_failure or 'guard_failed',
+                                            'Dispatch guard changed before service call', batch['jobs'], batch)
                 await self.commit(state)
                 await mop_sequence.restore(self, robot)
                 continue
@@ -1317,6 +1371,8 @@ class Manager:
                 except Exception:
                     _LOGGER.exception('Unable to dismiss resolved Dreame interface rejection')
 
+        return door_deferred
+
     async def notify_signature_rejection(self, robot):
         """Use a stable notification ID so repeated failures do not stack."""
         try:
@@ -1324,7 +1380,7 @@ class Manager:
             issue = self.state.get('start_errors', {}).get(robot, {})
             await self.hass.services.async_call('persistent_notification', 'create', {
                 'notification_id': f'{DOMAIN}_{self.entry.entry_id}_{robot}_signature',
-                'title': 'DODENA Cleaning Manager', 'message': f'{robot}: {describe(issue, language)}',
+                'title': NAME, 'message': f'{robot}: {describe(issue, language)}',
             }, blocking=False)
         except Exception:
             _LOGGER.exception('Unable to notify about Dreame interface rejection')

@@ -5,7 +5,7 @@ from .entity import ManagerEntity
 from .model import waiting_since, room_enabled, room_timestamp
 from .room_config import mappings
 from .diagnostic_messages import describe
-from . import room_timing
+from . import room_timing, door_access
 from .queue_overview import QueueOverview, next_check, review_required
 from . import due_forecast, planning
 
@@ -152,8 +152,9 @@ class QueueSensor(ManagerEntity, SensorEntity):
         for key in set(pending) & set(intents):
             pending[key]['priority'] = 'immediate'
             pending[key]['immediate_requested'] = True
-            pending[key]['status'] = 'immediate_pending'
-            pending[key]['status_message'] = 'Sofortreinigung vorgemerkt – wartet auf sichere Freigabe'
+            if pending[key]['door_access'] not in door_access.BLOCKERS:
+                pending[key]['status'] = 'immediate_pending'
+                pending[key]['status_message'] = 'Sofortreinigung vorgemerkt – wartet auf sichere Freigabe'
             pending[key]['earliest_scheduled_check'] = None
             pending[key]['automatic_batch_eligible'] = False
             pending[key]['manual_batch_eligible'] = False

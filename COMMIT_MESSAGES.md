@@ -1,13 +1,13 @@
 # Commit title
 
-Fix Dreame advisory handling and expose dispatch blockers
+Rebrand to DODENA KATHARCH and add a door-aware cleaning panel
 
 # Commit notes
 
-- Classify reviewed Dreame maintenance advisories separately from operational faults and missing telemetry.
-- Reconcile verified cleaning outcomes and learning after mop-pad advisories, including safe recovery of unresolved jobs.
-- Detect simultaneous station supply and fault conditions and expose separate maintenance advisory and operational problem entities.
-- Distinguish rejected cleaning commands from failed cleaning outcomes and surface current queue blockers and previous start issues.
-- Show the next automatic check separately from calendar eligibility and record collection decisions for the current queued request.
-- Add timestamped health and queue diagnostics.
-- Release version 0.1.27.
+- Preserve queued requests and manual dispatch intents when room access is lost before service delivery.
+- Prevent access-blocked priority requests from reserving robots or interrupting other cleaning jobs.
+- Add optional per-room door contacts and revalidate access before dispatch.
+- Rebrand the integration and its planning card as DODENA KATHARCH.
+- Add a native Home Assistant sidebar panel with localized overview, room management, cleaning timeline, maintenance and configuration access.
+- Expose administrator-authorized room actions and live door access status in the panel.
+- Publish version 0.2.0.

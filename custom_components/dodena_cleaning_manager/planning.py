@@ -5,6 +5,7 @@ from datetime import timedelta
 from . import due_forecast, model, room_learning, map_learning, resource_config as rc, detergents
 from .completion import MOP_CHANGE_WAIT, informational_wait, segment_set, mop_change_phase, recharging, aware_time
 from .queue_overview import QueueOverview, next_check, review_required
+from . import door_access
 from .diagnostic_messages import describe
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -125,6 +126,7 @@ def snapshot(manager, now):
                      'last_result': None if dispatch_only else last.get('result'),
                      'last_result_code': None if dispatch_only else last.get('code'),
                      'last_start_issue': {field: start.get(field) for field in ('at', 'code', 'message')} if start else None,
+                     'door_access': pending.get('door_access') or door_access.status(manager.hass, config),
                      'blockers': pending.get('blocker_messages', []),
                      'queue_status': pending.get('status'),
                      'queue_message': pending.get('status_message'),

@@ -6,7 +6,7 @@ from uuid import uuid4
 import logging
 from zoneinfo import ZoneInfo
 from . import resource_config as rc, resources, profiles, room_learning, completion
-from .const import DOMAIN
+from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -204,7 +204,7 @@ class ResourceRuntime:
         try:
             await self.manager.hass.services.async_call('persistent_notification','create',{
                 'notification_id': f'{DOMAIN}_{self.manager.entry.entry_id}_{robot}_{kind}',
-                'title':'DODENA Cleaning Manager', 'message':f'{robot}: {message}'}, blocking=False)
+                'title':NAME, 'message':f'{robot}: {message}'}, blocking=False)
         except Exception:
             _LOGGER.exception('Unable to publish resource notification')
 

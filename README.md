@@ -1,13 +1,29 @@
-# DODENA Cleaning Manager
+# DODENA KATHARCH
 
-Version **0.1.27 – Wartungshinweise und transparente Startdiagnose**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.2.0 – KATHARCH und raumbezogene Türfreigabe**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+
+## KATHARCH in der Home-Assistant-Seitenleiste
+
+Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** mit Roboter-Symbol in der Seitenleiste. Das native Panel ist über `/dodena-katharch` erreichbar; eine zusätzliche Lovelace-Ressource oder YAML-Konfiguration ist dafür nicht nötig. Es übernimmt die Sprache (Deutsch oder Englisch) und das helle bzw. dunkle Design von Home Assistant.
+
+- **Übersicht:** Raumanzahl, wartende Aufträge, tatsächlich gerade gereinigte Räume, durch Türkontakte gesperrte Aufträge sowie laufende Sammelaufträge und Prüftermine.
+- **Räume:** Raumstatus, Türfreigabe, Fälligkeit, letzte bestätigte Reinigung und Wartegründe. Administratoren können über die vorhandenen Dienste Reinigung anfordern, eine Sofortreinigung vormerken und wartende Anfragen stornieren. Sofortanforderung und Stornierung müssen bestätigt werden.
+- **Reinigungsplanung:** die interaktive Zeitachse mit Raumdetails.
+- **Wartung:** Roboterzustand, Wartungshinweise, Austauschbedarf und geschätzte Reinigungsmittelfüllstände, soweit Daten vorhanden sind.
+- **Einstellungen:** direkter Zugang zum nativen Konfigurationsdialog der Integration für Administratoren, einschließlich Türfreigabe je Raum.
+
+Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
+
+### Aktualisierung auf KATHARCH 0.2.0
+
+Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Beim Wechsel von einer früheren 0.2.0-Ausgabe den aktualisierten Dateistand manuell übernehmen, da die Versionsnummer gleich bleibt. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.1.27 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.1.27`, Typ: **JavaScript-Modul**.
+1. Version 0.2.0 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.0-katharch`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -106,7 +122,7 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 - Bei fehlender eindeutiger Stations- oder Aufgabeninformation bleibt der Roboter reserviert. In diesem Fall ist weiterhin eine manuelle Auflösung nach Prüfung des tatsächlichen Zustands möglich. Wiederholte unbestätigte Aufträge können erneute Reinigungen verursachen; bei anhaltenden Problemen die automatische Steuerung ausschalten und Diagnose prüfen.
 - Am zentralen Gerät zeigt der zusätzliche Sensor **Ungeklärte Räume** die zur Prüfung reservierten Räume. Die Zustände „Laufende Räume“ und „Laufende Sammelaufträge“ zählen diese nicht mehr als laufend; gesendete/vorbereitete Aufträge können auch auf Bestätigung warten. `review_rooms` und `review_count` stehen in der Warteliste, `reserved_rooms`/`reserved_count` umfassen alle Reservierungen. `batches` enthält weiterhin die vollständigen Reservierungen. Der raumbezogene Binärsensor „Auftrag läuft“ bleibt ein Reservierungsindikator und ist kein physischer Bewegungssensor. Automationen, die eine Reservierung anhand der zentralen Anzahl prüfen, müssen `reserved_count` verwenden.
 - Bei blockierter Warteliste wird eine HA-Benachrichtigung je ungeklärtem Sammelauftrag angelegt und bei automatischer Wiederherstellung aktualisiert. Der Sensor „Letzter Abschlussfehler“ enthält die technische Ursache, die tatsächlich beobachteten abweichenden Segmente (wenn erfasst) und nach Wiederherstellung `recovered` sowie `original_code`.
-- **Diagnosedaten herunterladen:** Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Menü des Integrationseintrags → Diagnosedaten herunterladen. Die kompakte native Diagnose enthält ausgewählte Robotersignale, Segmentzuordnung, Abschlussnachweise, Stationsruhe und die fünf jüngsten Historieneinträge je Roboter. Sie enthält keine Kartengrafiken, Netzwerkinformationen, NFC-IDs oder Raum-/Roboterentitätsnamen.
+- **Diagnosedaten herunterladen:** Einstellungen → Geräte & Dienste → DODENA KATHARCH → Menü des Integrationseintrags → Diagnosedaten herunterladen. Die kompakte native Diagnose enthält ausgewählte Robotersignale, Segmentzuordnung, Abschlussnachweise, Stationsruhe und die fünf jüngsten Historieneinträge je Roboter. Sie enthält keine Kartengrafiken, Netzwerkinformationen, NFC-IDs oder Raum-/Roboterentitätsnamen.
 
 ## Reinigungsprognosen je Raum
 
@@ -127,7 +143,7 @@ Unter **Konfigurieren → Ressourcen und Wartung je Roboter** den Roboter auswä
 
 ### Verbrauchserfassung und Home Inventory
 
-Der Cleaning Manager erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise, Kosten und Lagerbestände werden in Home Inventory verwaltet. Die optionale NFC-Ereignisschnittstelle wird unten beschrieben. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
+KATHARCH erfasst Verbrauch und Wartung und meldet Wartungsbedarf. Preise, Kosten und Lagerbestände werden in Home Inventory verwaltet. Die optionale NFC-Ereignisschnittstelle wird unten beschrieben. Beim Upgrade von 0.1.14 werden alte Preisfelder, gespeicherte Kostenwerte und die drei zugehörigen Sensoren entfernt. Wartungszeitpunkte, Wechselanzahl, Lernzyklen und NFC-Zuordnungen bleiben erhalten. Historische Recorder-Daten werden nicht aktiv gelöscht.
 
 ### NFC-Wartung
 
@@ -214,7 +230,7 @@ content: |-
 
 ## Raumzeitfenster und Wiederholungen
 
-Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren → **Raumzeitfenster und Wiederholungen** → Raum auswählen.
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → **Raumzeitfenster und Wiederholungen** → Raum auswählen.
 
 | Einstellung | Standard | Bedeutung |
 |---|---|---|
@@ -256,21 +272,21 @@ Bei aktivierter Fehlerschwelle wird beim Erreichen der Schwelle eine persistente
 
 ## Branding
 
-![DODENA Cleaning Manager](custom_components/dodena_cleaning_manager/brand/icon.png)
+![DODENA KATHARCH](custom_components/dodena_cleaning_manager/brand/icon.png)
 
 Die freigegebenen Roboter-Icons werden als `brand/icon.png` (schwarzer Roboter) und `brand/dark_icon.png` (weißer Roboter) sowie in den jeweiligen `@2x`-Größen ausgeliefert. Die ursprünglichen DODENA-Schriftlogos verwenden schwarzes bzw. weißes DOD und rotes ENA; das weiße runde Badge mit roten Ringen bleibt in beiden Varianten erhalten. Alle acht PNG-Dateien haben einen transparenten Außenbereich. Die Icons sind 256 × 256 bzw. 512 × 512 Pixel groß; die Schriftlogos werden proportional auf 128 bzw. 256 Pixel Höhe skaliert.
 
-Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die vom Cleaning Manager angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag, keine Frontend-Patches, keine eigenen HTTP-Endpunkte. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
+Home Assistant ab 2026.3 lädt die lokalen Markenbilder automatisch. Der Geräte-Header verwendet das Logo der primären Integration; dies betrifft die von KATHARCH angelegten Raum- und Verwaltungsgeräte, nicht die separat registrierten Dreame-Geräte. Andere Integrationslogos werden nicht überschrieben. Je nach Oberfläche kann Home Assistant ebenfalls das Schriftlogo verwenden. Kein zusätzlicher YAML-Eintrag und keine Frontend-Patches. Das Panel lädt die mitgelieferten statischen Dateien über Home Assistant. Bei einem alten Logo ggf. Browser neu laden bzw. Cache leeren.
 
 Referenzen: https://contributors.home-assistant.io/core/integrations/brands/ und https://github.com/home-assistant/frontend/blob/dev/src/panels/config/devices/ha-config-device-page.ts
 
 ### Update auf 0.1.17
 
-Backup erstellen, automatischen Versand deaktivieren und sicherstellen, dass der Roboter in der Station steht. Normale laufende Reinigungen abschließen lassen. Einen bereits festhängenden ungeklärten Auftrag nicht als erfolgreich auflösen; er kann durch die neue Wiederherstellung erneut eingereiht werden. Aktualisieren und HA neu starten. Die Integration nicht löschen. Nach abgeschlossenem HA-Start, der 90-sekündigen Wiederanlaufphase und mindestens fünf Minuten gültiger Stationsbeobachtungen den Reservierungsstatus und die Warteliste prüfen. Bei weiterhin fehlender Telemetrie die neue Diagnose herunterladen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. Im Cleaning Manager zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
+Backup erstellen, automatischen Versand deaktivieren und sicherstellen, dass der Roboter in der Station steht. Normale laufende Reinigungen abschließen lassen. Einen bereits festhängenden ungeklärten Auftrag nicht als erfolgreich auflösen; er kann durch die neue Wiederherstellung erneut eingereiht werden. Aktualisieren und HA neu starten. Die Integration nicht löschen. Nach abgeschlossenem HA-Start, der 90-sekündigen Wiederanlaufphase und mindestens fünf Minuten gültiger Stationsbeobachtungen den Reservierungsstatus und die Warteliste prüfen. Bei weiterhin fehlender Telemetrie die neue Diagnose herunterladen. Bei expliziten Raumprofilen in Dreame die individuelle Raumreinigung aktivieren und CleanGenius deaktiviert lassen, sofern es die Raumsteuerung blockiert. In KATHARCH zunächst einen Raum über „Raum jetzt reinigen“ testen, während das zulässige Zeitfenster geöffnet ist. Danach die Dreame-Historie und die bestätigten Raumzeitstempel prüfen. Bei einem Abbruch den neuen Sensor „Letzter Startfehler“ öffnen, die Attribute auslesen und den Fehler beheben, bevor der automatische Versand wieder eingeschaltet wird.
 
 ### Startdiagnose und Abschlussprüfung
 
-- Raumabhängige Dreame-Einstellungen können erst nach einem Wechsel der Reinigungsart verfügbar werden. Der Cleaning Manager überprüft echte Registry-Ziele und wartet begrenzt auf ihre Freigabe. Nicht verfügbare oder nicht unterstützte Einstellungen werden nicht durch andere Werte ersetzt. Bei einem Abbruch können bereits übertragene Einstellungen in Dreame gespeichert bleiben.
+- Raumabhängige Dreame-Einstellungen können erst nach einem Wechsel der Reinigungsart verfügbar werden. KATHARCH überprüft echte Registry-Ziele und wartet begrenzt auf ihre Freigabe. Nicht verfügbare oder nicht unterstützte Einstellungen werden nicht durch andere Werte ersetzt. Bei einem Abbruch können bereits übertragene Einstellungen in Dreame gespeichert bleiben.
 - Der Sensor **Letzter Startfehler** liefert `none`, wenn kein gespeicherter Startfehler vorliegt, sonst einen Fehlercode. Unter `robots` stehen die letzten gespeicherten Probleme pro Roboter, mit Zeitpunkt, Raum-IDs, Details und, soweit vorhanden, Batch-ID und Segmenten. Ein akzeptierter neuer Start entfernt den vorherigen Fehler für diesen Roboter; das ist kein Nachweis einer erfolgreichen Reinigung.
 - Beispiele: `profile_preparation_failed` (fehlende, deaktivierte oder nicht unterstützte Raumentität; individuelle Reinigung aus), `profile_timeout`, `profile_not_confirmed`, `map_mismatch`, `robot_not_ready`, `outside_window`, `dispatch_minute_expired`, `telemetry_changed`, `dispatch_uncertain`, `non_room_task`, `non_room_history`. Nicht ausführbare Anforderungen bleiben in der Warteliste. Bei einem unklaren bereits versandten Auftrag ist eine sichere Wiederherstellung oder manuelle Auflösung erforderlich, statt erneut zu starten.
 - Die Integration protokolliert den Segmentdienst und die angeforderten Segment-IDs auf INFO-Ebene. Im Sensor „Laufende Sammelaufträge“ stehen `dispatch_service`, `command_at` und verfügbare Korrelationsdaten bzw. `completion_review`. Bei widersprüchlichem Auftragsstatus wird keine automatische erfolgreiche Raumreinigung verbucht. Die Abschlussprüfung beobachtet zusätzlich Zustandsänderungen des Roboters. Eine vollständige Raumzuordnung und positive Abschlussdaten sind weiterhin Voraussetzung.
@@ -296,7 +312,7 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 ## Installation
 
 1. Den Inhalt dieses Repositorys nach GitHub in ein eigenes Repository `dodena_cleaning_manager` hochladen, oder den Ordner `custom_components/dodena_cleaning_manager` direkt unter `/config/custom_components/` kopieren. Für den Marketplace ist ein veröffentlichter GitHub-Link erforderlich; eine Katalogfreigabe liegt nicht vor.
-2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA Cleaning Manager.
+2. Home Assistant neu starten. Einstellungen → Geräte & Dienste → Integration hinzufügen → DODENA KATHARCH.
 3. Neue Installationen beginnen ohne Beispielräume. Über Konfigurieren Räume hinzufügen, HA-Bereiche übernehmen oder Dreame-Segmente auswählen. Pro Raum Hauptroboter und Segment-ID zuordnen. Segment 0 ohne Roboter bedeutet nicht zugeordnet.
 4. **Bei Robotern mit numerischen Karteninformationen muss die Karten-ID ausdrücklich zugeordnet sein.** Der Versand erfolgt nur auf der aktiven, bestätigten Karte. Ohne Karteninformationen ist eine manuelle Zuordnung für ältere Geräte möglich. Keine automatische Kartenumschaltung; Matter wird noch nicht unterstützt.
 5. Reinigungsintervalle (0–720 h, 0 deaktiviert) direkt beim Anlegen oder Bearbeiten von Räumen oder über den Number-Regler am Raumgerät setzen und bei Bedarf Aufträge anfordern. Neue Räume ohne angegebenes Intervall und der Sammelversand sind standardmäßig deaktiviert. Erst nach geprüfter Zuordnung den zentralen Schalter für automatischen Sammelversand einschalten.
@@ -314,7 +330,7 @@ Backup erstellen, Sammelversand deaktivieren, aktive Aufträge auflösen. Dateie
 
 ## Flexible Raumverwaltung
 
-Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren:
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren:
 
 - **Raum hinzufügen / bearbeiten:** beliebige Raumzahl ohne feste Liste. Der intern aus dem Namen erzeugte Schlüssel bleibt bei späterer Umbenennung stabil. Ein Raum kann zunächst ohne Roboter eingerichtet werden.
 - **HA-Bereich übernehmen:** übernimmt den Namen eines bestehenden Bereichs und verknüpft das neue Raumgerät mit dessen Bereichs-ID. Die Roboterzuordnung erfolgt separat. Im Bearbeitungsdialog lässt sich der Bereich ändern oder entfernen; eine explizit konfigurierte Zuordnung wird beim Laden auf das eigene Raumgerät angewendet. Alte Räume ohne konfigurierte Bereichs-ID behalten ihre HA-Zuordnung.
@@ -380,7 +396,7 @@ Dokumentation: https://dv.tasshack.com/guide/services/vacuum-services und https:
 
 ## Sammeloptimierung (seit 0.1.2)
 
-Einstellungen → Geräte & Dienste → DODENA Cleaning Manager → Konfigurieren → **Sammeloptimierung je Roboter**. Mindestens ein Raum muss einem Roboter zugeordnet sein. Die Einstellungen gelten unabhängig pro Roboter; die Raumfläche und abweichende Wartezeit werden in der jeweiligen Raumkonfiguration gepflegt.
+Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → **Sammeloptimierung je Roboter**. Mindestens ein Raum muss einem Roboter zugeordnet sein. Die Einstellungen gelten unabhängig pro Roboter; die Raumfläche und abweichende Wartezeit werden in der jeweiligen Raumkonfiguration gepflegt.
 
 | Einstellung | Standard | Wertebereich / Bedeutung |
 |---|---:|---|
@@ -545,3 +561,14 @@ Die Diagnose zeigt `completion_progress`, `historical_cache` und `geometry` mit 
 Der zentrale Gesundheitsklassifizierer unterscheidet normale Telemetrie, ausdrücklich geprüfte Wartungshinweise, Betriebsstörungen und unbekannte Zustände. `clean_mop_pad` (Dreame v2.0.5: 114) kann einen belegten Reinigungsabschluss, die sichere Wiederherstellung und einen ansonsten zulässigen Start nicht allein verhindern. Weitere Fehler, widersprüchliche Fehlercodes, fehlende verlässliche Fehlerdaten und aktive Stationsprobleme werden konservativ behandelt. Erkannte Versorgungssperren der Station verhindern neue Aufträge; ein bereits belegter Reinigungsabschluss wird separat bewertet. Meldungen werden nicht automatisch am Gerät quittiert.
 
 Die DODENA-Geräteentitäten **Betriebsstörung** und **Wartungshinweis** können für separate Dashboard-Anzeigen verwendet werden. Die Reinigungsplanung zeigt den nächsten regulären Prüftermin, die letzte Prüfung, die zeitlich früheste Freigabe und konkrete aktuelle Blockierungsgründe. Ein abgelehnter Startbefehl wird separat von einem fehlgeschlagenen Reinigungsauftrag angezeigt. Ungeklärte aktive Aufträge werden weiter anhand der verfügbaren Abschlussdaten geprüft. Die Diagnose enthält einen UTC-Erstellungszeitpunkt sowie kompakte Gesundheits- und Warteschlangendaten.
+
+
+### Raumbezogene Türfreigabe ab 0.2.0
+
+Unter **Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → Türfreigabe je Raum** einen Raum wählen und die binären Türkontakte zuordnen, die für seinen Zugang offen sein müssen. Es können mehrere Kontakte ausgewählt werden; derselbe Kontakt kann mehreren Räumen zugeordnet werden (z. B. eine gemeinsame Durchgangstür). Alle ausgewählten Kontakte müssen in Home Assistant den internen Zustand `on` (offen) melden. `off` (geschlossen), fehlende, nicht verfügbare, unbekannte oder nur wiederhergestellte Zustände blockieren den Start. Nur tatsächlich als Türkontakt geeignete binäre Sensoren auswählen. Eine leere Auswahl hebt die Türprüfung für diesen Raum auf.
+
+Die Türfreigabe gilt vor der Sammeloptimierung, für vorgezogene Räume, Ersatzroboter, automatische Folgeaufträge, manuelle Warteschlangen und Einzelraum-Sofortaufträge. Die Prüfung wird während der Vorbereitung und unmittelbar vor der Übergabe des Reinigungsauftrags wiederholt. Ein geschlossener Raum bleibt mit seiner ursprünglichen Fälligkeit bzw. Anfrage in der Warteschlange und verursacht keinen Reinigungsfehlversuch. Zugängliche Räume nehmen weiterhin an der Sammelplanung teil. Ein türgesperrter Sofortauftrag reserviert keinen Roboter und kann keine andere Reinigung unterbrechen. Wird die Freigabe während einer noch nicht übergebenen Vorbereitung entzogen, wird die Reservierung ohne Reinigungsstart zurückgenommen; bereits begonnene sichere Wiederherstellungsvorgänge bleiben von der Türsperre getrennt.
+
+Die automatische Planung prüft wartende Räume zur nächsten zulässigen Viertelstunde bzw. bei einer zulässigen Folgeprüfung nach bestätigtem Auftrag. Türereignisse aktualisieren die Anzeige, lösen aber selbst keinen neuen automatischen Reinigungsauftrag aus. Vorgemerkte manuelle und Sofortaufträge werden bei der regulären Laufzeitüberwachung erneut freigegeben, sobald alle Kontakte offen sind und die entsprechenden Sicherheitsbedingungen erfüllt sind. Eine bereits übergebene Reinigung wird beim Schließen einer Tür nicht automatisch abgebrochen. Die Türfreigabe berücksichtigt den in Home Assistant bekannten Sensorzustand zum Zeitpunkt der Auftragsübergabe; sie ist kein mechanischer Nachweis eines freien Fahrwegs.
+
+Die Reinigungsplanung und der Warteschlangensensor zeigen die Türfreigabe bzw. den Sperrgrund an. Die Diagnosedaten enthalten aggregierte Türfreigabestatus und den Sperrgrund eines wartenden Segments, jedoch keine Türsensor-Entitäts-IDs.

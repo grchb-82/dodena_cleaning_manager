@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "DODENA Cleaning Manager",
+        "title": "DODENA KATHARCH",
         "description": "Räume später flexibel hinzufügen."
       }
     },
@@ -23,7 +23,8 @@
           "alternative_room": "Ersatzroboter verwalten",
           "import_area": "HA-Bereich übernehmen",
           "room_timing_select": "Raumzeitfenster und Wiederholungen",
-          "resource_robot": "Ressourcen und Wartung je Roboter"
+          "resource_robot": "Ressourcen und Wartung je Roboter",
+          "room_door_select": "Türfreigabe je Raum"
         }
       },
       "edit": {
@@ -291,6 +292,22 @@
           "tag_detergent_c": "Reinigungsmittel C vollständig aufgefüllt",
           "tag_detergent_c_empty": "Reinigungsmittel C nach leerem Behälter vollständig aufgefüllt (Kalibrierung)"
         }
+      },
+      "room_door_select": {
+        "title": "Raum für Türfreigabe auswählen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "room_door": {
+        "title": "Türfreigabe",
+        "description": "Wähle die Türkontakte, die für den Zugang zu diesem Raum geöffnet sein müssen. Alle ausgewählten Kontakte müssen offen sein. Geschlossene, unbekannte oder nicht verfügbare Kontakte sperren jeden neuen Auftrag, auch Sofortreinigungen. Ohne Auswahl wird keine Türprüfung vorgenommen.",
+        "data": {
+          "door_sensors": "Türsensoren"
+        },
+        "data_description": {
+          "door_sensors": "Nur Kontakte auswählen, bei denen on = offen und off = geschlossen gilt. Derselbe Kontakt kann mehreren Räumen zugeordnet werden."
+        }
       }
     },
     "error": {
@@ -310,7 +327,8 @@
       "invalid_schedule": "Ungültiges separates Intervall; eine explizite Reinigungsart ist erforderlich.",
       "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut.",
       "invalid_room_timing": "Ungültiger Zeitplan oder Wiederholungswert. Zeitformat HH:MM; Beginn und Ende müssen verschieden sein.",
-      "invalid_resource_settings": "Ungültige Ressourcenwerte oder doppelte NFC-Tag-ID."
+      "invalid_resource_settings": "Ungültige Ressourcenwerte oder doppelte NFC-Tag-ID.",
+      "invalid_door_sensors": "Bitte eindeutige binäre Sensoren auswählen."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",

@@ -5,7 +5,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
-from .const import DOMAIN
+from .const import DOMAIN, NAME
 from . import action_selection, profiles
 
 
@@ -13,7 +13,7 @@ def loaded_manager(hass):
     entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
                if entry.state is ConfigEntryState.LOADED]
     if len(entries) != 1 or entries[0].runtime_data.closing:
-        raise HomeAssistantError('Exactly one loaded Cleaning Manager is required')
+        raise HomeAssistantError(f'Exactly one loaded {NAME} is required')
     return entries[0].runtime_data
 
 
