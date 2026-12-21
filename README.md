@@ -1,29 +1,30 @@
 # DODENA KATHARCH
 
-Version **0.2.0 – KATHARCH und raumbezogene Türfreigabe**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.2.1 – Raumzugang, NFC und Kartenansicht**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## KATHARCH in der Home-Assistant-Seitenleiste
 
 Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** mit Roboter-Symbol in der Seitenleiste. Das native Panel ist über `/dodena-katharch` erreichbar; eine zusätzliche Lovelace-Ressource oder YAML-Konfiguration ist dafür nicht nötig. Es übernimmt die Sprache (Deutsch oder Englisch) und das helle bzw. dunkle Design von Home Assistant.
 
 - **Übersicht:** Raumanzahl, wartende Aufträge, tatsächlich gerade gereinigte Räume, durch Türkontakte gesperrte Aufträge sowie laufende Sammelaufträge und Prüftermine.
-- **Räume:** Raumstatus, Türfreigabe, Fälligkeit, letzte bestätigte Reinigung und Wartegründe. Administratoren können über die vorhandenen Dienste Reinigung anfordern, eine Sofortreinigung vormerken und wartende Anfragen stornieren. Sofortanforderung und Stornierung müssen bestätigt werden.
+- **Räume:** Raumstatus, Türfreigabe, Fälligkeit, letzte bestätigte Reinigung und Wartegründe. Administratoren können über die vorhandenen Dienste Reinigung anfordern, eine Sofortreinigung vormerken und wartende Anfragen stornieren. Sofortanforderung und Stornierung müssen bestätigt werden. Über **Türfreigabe und NFC** können Türkontakte und beide Tag-IDs direkt pro Raum gespeichert werden.
+- **Karte:** Live- und gespeicherte Dreame-Karten mit eindeutig zugeordneten Raumstatusmarkern.
 - **Reinigungsplanung:** die interaktive Zeitachse mit Raumdetails.
 - **Wartung:** Roboterzustand, Wartungshinweise, Austauschbedarf und geschätzte Reinigungsmittelfüllstände, soweit Daten vorhanden sind.
 - **Einstellungen:** Zugang zur Integrationsübersicht für Administratoren. Dort auf das Zahnrad neben dem Eintrag unter **Dienste** klicken, um den nativen Konfigurationsdialog zu öffnen, einschließlich **Türfreigabe je Raum**.
 
 Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
 
-### Aktualisierung auf KATHARCH 0.2.0
+### Aktualisierung auf KATHARCH 0.2.1
 
-Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Beim Wechsel von einer früheren 0.2.0-Ausgabe den aktualisierten Dateistand manuell übernehmen, da die Versionsnummer gleich bleibt. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
+Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
 
 ## Lovelace-Reinigungsplanung
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.2.0 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.0-katharch`, Typ: **JavaScript-Modul**.
+1. Version 0.2.1 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.1-katharch`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -110,7 +111,7 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 ## Priorisierte Einzelraumreinigung und Moppgruppen
 
 - **Raum jetzt reinigen** gilt auch bei deaktiviertem automatischem Sammelversand. Der Auftrag bleibt über Neustarts erhalten und wird außerhalb regulärer Prüftermine weiterverarbeitet. Wiederholte Tastendrücke erzeugen keine parallelen Aufträge. Der Binärsensor „Sofortreinigung vorgemerkt“ und die Wartelistenattribute `immediate_rooms` und `immediate_count` zeigen die Anforderung.
-- Bei laufender Reinigung fordert DODENA einen kontrollierten Stopp an. Falls erforderlich wird ein Rückkehrbefehl angefordert. Karten-/Gerätezuordnung, Fehlerzustände und laufende Stationsmechanik werden geprüft. Die Freigabe erfordert wiederholt bestätigte Stationsruhe (mindestens fünf Sekunden, höchstens 90 Sekunden Beobachtungslücke). Extern gestartete Aufträge können unterbrochen werden; ihre ursprünglichen Räume können nicht rekonstruiert werden. Unklare Verbrauchsdaten werden nicht zur Kalibrierung verwendet.
+- Eine laufende DODENA- oder extern gestartete Reinigung wird nicht unterbrochen. Der priorisierte Auftrag wartet auf ihren Abschluss sowie die sichere Roboterbereitschaft und die Türfreigabe. Freigegebene priorisierte Aufträge werden je Roboter in Anforderungsreihenfolge bearbeitet.
 - Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei aktiviertem automatischem Dreame-Moppwechsel bleibt jede Moppart in einem eigenen Auftrag. Toiletten werden innerhalb ihres Auftrags zuletzt eingeplant. Die Moppart wird aus der Dreame-Zuordnung für den Raum auf der aktiven Karte gelesen.
 - Bei Bedarf wird die vollständige Dreame-Kartenreihenfolge vor dem Start gespeichert, geschrieben und verifiziert. Nach dem Auftrag wird die ursprüngliche Reihenfolge auf derselben Karte wiederhergestellt, sofern keine abweichende externe Änderung erkennbar ist. Fehlende Zuordnungen oder eine nicht bestätigte Reihenfolge verhindern den Sammelstart. Eine ausstehende Wiederherstellung kann den Roboter bis zur erneuten Auswahl der ursprünglichen Karte blockieren. DODENA erzwingt keine zusätzliche Moppwäsche; tatsächliche Wäsche und physische Reihenfolge hängen von Dreame ab.
 
@@ -451,7 +452,7 @@ data:
 - **Jetzt reinigen** am Verwaltungsgerät oder roboterbezogen: versucht den Versand der bereits wartenden Räume.
 - **Alle Räume jetzt reinigen** am Verwaltungsgerät: fordert alle aktiven, zugeordneten Räume an, unabhängig von deren Intervall. Pausierte, unzugeordnete und bereits aktive Räume werden nicht neu angefordert. Vorhandene einmalige Profile werden dabei nicht überschrieben.
 
-Die Einzelraum-Sofortaktion speichert einen priorisierten Auftrag persistent, umgeht Pausierung, Zeitfenster und Wiederholungswartezeit und unterbricht einen laufenden Auftrag, sobald die Telemetrie einen sicheren Abbruch erlaubt. Erst nach wiederholt bestätigter Stationsruhe wird der neue Einzelauftrag versendet. Bestätigte Räume bleiben erledigt, übrige werden ohne zusätzlichen Fehlversuch erneut eingereiht. Die zentralen Aktionen unterbrechen keine Aufträge und beachten weiterhin die regulären Freigabebedingungen.
+Die Einzelraum-Sofortaktion speichert einen priorisierten Auftrag persistent, umgeht bei ausdrücklicher manueller Anforderung Pausierung, Zeitfenster und Wiederholungswartezeit und wartet auf den Abschluss der laufenden Reinigung. Ein neuer Auftrag beginnt erst bei sicherer Roboterbereitschaft und freiem Raumzugang. Die zentralen Aktionen beachten weiterhin die regulären Freigabebedingungen.
 
 ```yaml
 action: dodena_cleaning_manager.clean_room_now
@@ -565,10 +566,18 @@ Die DODENA-Geräteentitäten **Betriebsstörung** und **Wartungshinweis** könne
 
 ### Raumbezogene Türfreigabe ab 0.2.0
 
-Unter **Einstellungen → Geräte & Dienste → DODENA KATHARCH → Konfigurieren → Türfreigabe je Raum** einen Raum wählen und die binären Türkontakte zuordnen, die für seinen Zugang offen sein müssen. Es können mehrere Kontakte ausgewählt werden; derselbe Kontakt kann mehreren Räumen zugeordnet werden (z. B. eine gemeinsame Durchgangstür). Alle ausgewählten Kontakte müssen in Home Assistant den internen Zustand `on` (offen) melden. `off` (geschlossen), fehlende, nicht verfügbare, unbekannte oder nur wiederhergestellte Zustände blockieren den Start. Nur tatsächlich als Türkontakt geeignete binäre Sensoren auswählen. Eine leere Auswahl hebt die Türprüfung für diesen Raum auf.
+In der Seitenleiste **DODENA KATHARCH → Räume → Türfreigabe & NFC** beim gewünschten Raum öffnen (Administrator). Dort die binären Türkontakte zuordnen, die für seinen Zugang offen sein müssen. Es können mehrere Kontakte ausgewählt werden; derselbe Kontakt kann mehreren Räumen zugeordnet werden (z. B. eine gemeinsame Durchgangstür). Alle ausgewählten Kontakte müssen in Home Assistant den internen Zustand `on` (offen) melden. `off` (geschlossen), fehlende, nicht verfügbare, unbekannte oder nur wiederhergestellte Zustände blockieren den Start. Nur tatsächlich als Türkontakt geeignete binäre Sensoren auswählen. Eine leere Auswahl hebt die Türprüfung für diesen Raum auf.
 
 Die Türfreigabe gilt vor der Sammeloptimierung, für vorgezogene Räume, Ersatzroboter, automatische Folgeaufträge, manuelle Warteschlangen und Einzelraum-Sofortaufträge. Die Prüfung wird während der Vorbereitung und unmittelbar vor der Übergabe des Reinigungsauftrags wiederholt. Ein geschlossener Raum bleibt mit seiner ursprünglichen Fälligkeit bzw. Anfrage in der Warteschlange und verursacht keinen Reinigungsfehlversuch. Zugängliche Räume nehmen weiterhin an der Sammelplanung teil. Ein türgesperrter Sofortauftrag reserviert keinen Roboter und kann keine andere Reinigung unterbrechen. Wird die Freigabe während einer noch nicht übergebenen Vorbereitung entzogen, wird die Reservierung ohne Reinigungsstart zurückgenommen; bereits begonnene sichere Wiederherstellungsvorgänge bleiben von der Türsperre getrennt.
 
 Die automatische Planung prüft wartende Räume zur nächsten zulässigen Viertelstunde bzw. bei einer zulässigen Folgeprüfung nach bestätigtem Auftrag. Türereignisse aktualisieren die Anzeige, lösen aber selbst keinen neuen automatischen Reinigungsauftrag aus. Vorgemerkte manuelle und Sofortaufträge werden bei der regulären Laufzeitüberwachung erneut freigegeben, sobald alle Kontakte offen sind und die entsprechenden Sicherheitsbedingungen erfüllt sind. Eine bereits übergebene Reinigung wird beim Schließen einer Tür nicht automatisch abgebrochen. Die Türfreigabe berücksichtigt den in Home Assistant bekannten Sensorzustand zum Zeitpunkt der Auftragsübergabe; sie ist kein mechanischer Nachweis eines freien Fahrwegs.
 
 Die Reinigungsplanung und der Warteschlangensensor zeigen die Türfreigabe bzw. den Sperrgrund an. Die Diagnosedaten enthalten aggregierte Türfreigabestatus und den Sperrgrund eines wartenden Segments, jedoch keine Türsensor-Entitäts-IDs.
+
+### NFC/RFID pro Raum
+
+Im selben Raumeditor optional zwei unterschiedliche Home-Assistant-Tag-IDs eintragen: **Reinigung anfordern** (normale Warteliste) und **Priorisierte Reinigung** (Start erst nach Abschluss laufender Reinigung und sicherer Freigabe). Dazu muss der Leser ein Home-Assistant-Ereignis `tag_scanned` mit der entsprechenden ID auslösen. IDs erhält man aus der HA-Tag-Verwaltung. Mehrfachscans eines wartenden oder laufenden Raums erzeugen keine Doppelaufträge. Die Prioritätsmarke kann einen normalen wartenden Auftrag hochstufen. Pausierte Räume werden durch Tags nicht aktiviert. Eine ID darf nicht mehreren Raum- oder Wartungsaktionen zugeordnet sein. Die Einstellungen werden ohne Integrationsneustart gespeichert.
+
+### Karte
+
+**Karte** zeigt die in der Dreame-Integration bereitgestellte Live-Kamera und verfügbare gespeicherte Etagenkarten zugeordneter Roboter. Das Kamerabild enthält die von Dreame gelieferten Positionen und Fahrwege. KATHARCH ergänzt Raumstatusmarker nur bei eindeutiger Karten-/Segmentzuordnung und gültiger Kamerakalibrierung. Gespeicherte Karten sind keine Live-Positionsanzeige. Ohne passend verfügbare Kameradaten wird keine Karte bzw. kein Marker erfunden.

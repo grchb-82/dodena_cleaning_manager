@@ -1,8 +1,9 @@
 # Commit title
 
-Restore native integration configuration from KATHARCH
+Preserve active cleaning and add room NFC controls and Dreame maps
 
 # Commit notes
 
-- Restore access to the native integration options, including room door contacts, from the Home Assistant configure button.
-- Clarify how to reach the configuration dialog from KATHARCH settings.
+- Queue priority cleaning until active cleaning and station operations have completed; preserve door access checks and pending requests.
+- Add an administrator room editor for door contacts and separate regular and priority NFC/RFID tags, with duplicate-assignment protection.
+- Display live and saved Dreame maps with verified room status markers in the KATHARCH sidebar.

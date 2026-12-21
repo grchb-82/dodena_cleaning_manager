@@ -1,10 +1,10 @@
-"""Durable, explicit manual preemption; called only under the coordinator lock."""
+"""Durable non-preempting priority requests and legacy interruption recovery."""
 from copy import deepcopy
 import asyncio
 import logging
 
 from . import robot_health
-from . import batch_recovery, completion, model, room_config, room_results, door_access
+from . import batch_recovery, completion, model, room_config, door_access
 
 _LOGGER = logging.getLogger(__name__)
 DOCK_SECONDS = 5
@@ -39,10 +39,15 @@ def chosen_robot(manager, key):
     return (valid or choices)[0]['vacuum']
 
 
+def intent_eligible(manager, state, key, item):
+    return (door_access.room_permits(manager, key)
+            and (item.get("source") != "tag" or model.room_enabled(state, key)))
+
+
 def eligible_requests(manager, state):
     """Blocked priority requests stay queued but cannot claim a robot."""
     return {key: item for key, item in requests(state).items()
-            if door_access.room_permits(manager, key)}
+            if intent_eligible(manager, state, key, item)}
 
 
 def reserved_robots(state, manager):
@@ -128,36 +133,14 @@ def safe_to_return(snapshot):
             and snapshot.get('empty_status') == 'idle')
 
 
-def capture_completed(batch, snapshot, now):
-    """Retain only positively correlated, nonconflicting pre-stop room evidence."""
-    if not batch or not completion.recorded_segment_command(batch):
-        return []
-    candidate = deepcopy(batch)
-    requested = {job['segment'] for job in batch['jobs'].values()}
-    active = completion.segment_set(snapshot.get('active_segments'))
-    if snapshot.get('state') in ('cleaning', 'paused') and (not active or not active <= requested
-            or snapshot.get('task_status') not in ('room_cleaning', 'room_cleaning_paused', 'room_mopping_paused')):
-        return []
-    completion.evaluate(candidate, snapshot, now)
-    evidence = candidate.get('evidence') or {}
-    if (not completion.valid_evidence(candidate, evidence) or evidence.get('invalid')
-            or not evidence.get('matched') or snapshot.get('map_id') != evidence['map_id']
-            or snapshot.get('count') not in (evidence['count'], evidence['count'] + 1)):
-        return []
-    done = set(evidence['completed']) - set(evidence['skipped']) - set(evidence.get('blocked', []))
-    return [key for key, job in batch['jobs'].items()
-            if key not in batch.get('settled', {}) and job['segment'] in done]
-
-
 def reconcile(manager, state, robot, snapshot, now):
     """Return true if intentional interruption owns this reservation."""
     marker = interruptions(state).get(robot)
     if marker is None:
         return False
-    if unattempted(marker) and (marker['key'] not in requests(state)
-                                or not door_access.room_permits(manager, marker['key'])):
-        # No control command was even attempted. Return ownership to normal
-        # observation rather than waiting for an unnecessary interruption.
+    if unattempted(marker) or snapshot.get('state') in ('cleaning', 'paused'):
+        # Retire unissued interruption intents and let a still-running job
+        # complete under normal observation. Never issue a new stop.
         del state['interruptions'][robot]
         return False
     if not dock_confirmed(marker, snapshot, now):
@@ -191,87 +174,57 @@ def attempt_allowed(marker, kind, now):
             and (last is None or (current-last).total_seconds() >= RETRY_SECONDS))
 
 
-async def command(manager, robot, key, marker, kind, now):
-    """Persist intent before the service. An uncertain reply is not confirmation."""
+async def recover_legacy_return(manager, robot, marker, now):
+    """Only finish docking after a previously attempted interruption.
+
+    No stop or return is issued to a cleaning or paused robot. No new
+    interruption marker is created by this release.
+    """
+    kind = 'return_to_base'
     method = getattr(manager.adapter, kind, None)
-    if method is None or not attempt_allowed(marker, kind, now):
-        return
-    # A new return to base for priority cleaning also requires access.
-    # A return after an already attempted interruption is safe recovery.
-    requires_access = kind == 'stop_cleaning' or unattempted(marker)
-    if requires_access and not door_access.room_permits(manager, key):
+    if unattempted(marker) or method is None or not attempt_allowed(marker, kind, now):
         return
     state = deepcopy(manager.state)
     item = state['interruptions'][robot]
-    previous = deepcopy(item.get(kind))
-    prior_resources = deepcopy(state.get('resources', {}).get(robot))
-    had_resources = robot in state.get('resources', {})
-    manager.resources.invalidate(state, robot)
     item[kind] = {'at': now, 'attempts': item.get(kind, {}).get('attempts', 0) + 1}
     await manager.commit(state)
     try:
         manager.check_manual()
-        if requires_access and not door_access.room_permits(manager, key):
-            # The save yielded before the control call. Undo only this proven
-            # unsent control intent; earlier potentially sent commands remain.
-            state = deepcopy(manager.state)
-            item = state['interruptions'][robot]
-            if previous is None:
-                item.pop(kind, None)
-            else:
-                item[kind] = previous
-            if unattempted(item):
-                del state['interruptions'][robot]
-            if had_resources:
-                state.setdefault('resources', {})[robot] = prior_resources
-            elif 'resources' in state:
-                state['resources'].pop(robot, None)
-            await manager.commit(state)
-            return
         snapshot = manager.telemetry(robot)
-        if (snapshot.get('map_id') != item['map_id']
-                or (kind == 'stop_cleaning' and not safe_to_stop(snapshot))
-                or (kind == 'return_to_base' and not safe_to_return(snapshot))):
-            return
-        # A later external run must not be stopped by a stale retry.
-        if (kind == 'stop_cleaning' and snapshot.get('count') != item['count']
-                or kind == 'return_to_base' and snapshot.get('count') not in (item['count'], item['count'] + 1)):
+        if (snapshot.get('map_id') != item['map_id'] or not safe_to_return(snapshot)
+                or snapshot.get('count') not in (item['count'], item['count'] + 1)):
             return
         async with asyncio.timeout(20):
             await method(robot)
     except Exception as exc:
-        _LOGGER.warning('Immediate cleaning: %s failed for %s: %s', kind, robot, type(exc).__name__)
+        _LOGGER.warning('Legacy interruption recovery: return failed for %s: %s',
+                        robot, type(exc).__name__)
         state = deepcopy(manager.state)
         manager.record_start_error(state, robot, 'immediate_interruption_failed',
-                                   type(exc).__name__, [key])
+                                   type(exc).__name__, [item['key']])
         await manager.commit(state)
 
 
 async def advance(manager, now, only_robot=None):
-    """Advance durable manual requests without waiting for the regular scheduler."""
+    """Process eligible priority requests FIFO only after current work ends."""
     if manager.closing or manager.configuration_pending or not manager.configuration_is_current():
         return
-    # Resume in FIFO order. Only one request per robot is processed per pass.
-    seen = set()
-    # Cancellation withdraws the immediate target, not the already attempted
-    # stop. If it left the robot idle away from the dock, complete the return.
     for robot, marker in list(interruptions(manager.state).items()):
         if only_robot is not None and robot != only_robot:
             continue
-        if unattempted(marker) and (marker['key'] not in requests(manager.state)
-                                    or not door_access.room_permits(manager, marker['key'])):
+        snapshot = manager.telemetry(robot)
+        if unattempted(marker) or snapshot.get('state') in ('cleaning', 'paused'):
             state = deepcopy(manager.state)
             del state['interruptions'][robot]
             await manager.commit(state)
-            continue
-        if robot not in {intent['robot'] for intent in eligible_requests(manager, manager.state).values()}:
-            snapshot = manager.telemetry(robot)
-            if snapshot.get('map_id') == marker['map_id'] and safe_to_return(snapshot):
-                await command(manager, robot, marker['key'], marker, 'return_to_base', now)
+        elif snapshot.get('map_id') == marker['map_id'] and safe_to_return(snapshot):
+            await recover_legacy_return(manager, robot, marker, now)
+
+    seen = set()
     for key, intent in sorted(requests(manager.state).items(), key=lambda pair: pair[1]['at']):
         robot = intent['robot']
         if (robot in seen or (only_robot is not None and robot != only_robot)
-                or not door_access.room_permits(manager, key)):
+                or not intent_eligible(manager, manager.state, key, intent)):
             continue
         seen.add(robot)
         mapping = mapping_for(manager, key, robot)
@@ -279,56 +232,19 @@ async def advance(manager, now, only_robot=None):
                 or any(item[0] == robot for item in room_config.conflicts(manager.rooms))):
             continue
         batch = manager.state['active'].get(robot)
-        snapshot = manager.telemetry(robot)
-        marker = interruptions(manager.state).get(robot)
-        if marker is not None:
-            if snapshot.get('map_id') == marker['map_id']:
-                if safe_to_stop(snapshot):
-                    await command(manager, robot, key, marker, 'stop_cleaning', now)
-                elif safe_to_return(snapshot):
-                    await command(manager, robot, key, marker, 'return_to_base', now)
-            continue
-        # A durable reservation of this exact single room already satisfies it.
-        if batch and batch.get('release_reason') == 'immediate':
-            if set(batch['jobs']) == {key}:
-                # A crash before service confirmation must not lose the intent.
-                if batch.get('status') == 'sent':
-                    state = deepcopy(manager.state)
-                    state['immediate_requests'].pop(key, None)
-                    await manager.commit(state)
-                continue
-            previous_at = completion.aware_time(batch.get('command_at') or batch.get('at'))
-            requested_at = completion.aware_time(intent['at'])
-            if previous_at and requested_at and requested_at <= previous_at:
-                continue  # Do not interrupt an earlier queued immediate request.
-
-        ready = getattr(manager.adapter, 'immediate_ready', manager.adapter.ready)
-        if batch or not ready(robot):
-            # No control of a robot unless the mapped floor and device are known.
-            if (not (safe_to_stop(snapshot) or safe_to_return(snapshot) or batch_recovery.safely_docked(snapshot))
-                    or type(snapshot.get('map_id')) is not int or snapshot['map_id'] <= 0
-                    or type(snapshot.get('count')) is not int or snapshot['count'] < 0):
-                continue
-            state = deepcopy(manager.state)
-            state.setdefault('interruptions', {})[robot] = {
-                'key': key, 'at': now, 'map_id': snapshot['map_id'], 'count': snapshot['count'],
-                'batch_id': batch['id'] if batch else None,
-                'completed': capture_completed(batch, snapshot, now),
-            }
-            await manager.commit(state)
-            marker = interruptions(manager.state)[robot]
-            if not door_access.room_permits(manager, key):
+        if batch:
+            # Previously confirmed delivery satisfies the exact priority request.
+            if (batch.get('release_reason') == 'immediate' and set(batch['jobs']) == {key}
+                    and batch.get('status') == 'sent'):
                 state = deepcopy(manager.state)
-                del state['interruptions'][robot]
+                state['immediate_requests'].pop(key, None)
                 await manager.commit(state)
-                continue
-            if safe_to_stop(snapshot):
-                await command(manager, robot, key, marker, 'stop_cleaning', now)
-            elif safe_to_return(snapshot):
-                await command(manager, robot, key, marker, 'return_to_base', now)
             continue
-        if model.in_flight(manager.state, key):
+        if robot in interruptions(manager.state) or model.in_flight(manager.state, key):
             continue
+        ready = getattr(manager.adapter, 'immediate_ready', manager.adapter.ready)
+        if not ready(robot):
+            continue  # Including external cleaning: never interrupt or recall.
         if not manager.state['rooms'][key]['pending']:
             state = deepcopy(manager.state)
             model.request(state, key, intent['at'])

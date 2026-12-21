@@ -5,7 +5,7 @@ const TEXT = {
   de: {
     title: 'Reinigungsplanung', normal: 'Normal', due: 'Fällig', overdue: 'Überfällig',
     waiting: 'Wartet', active: 'Im Sammelauftrag', cleaning: 'Wird gerade gereinigt', reported_complete: 'Raumabschluss gemeldet', reported_skipped: 'Überspringen gemeldet', station: 'Stationsaktivität',
-    interrupting: 'Abbruch', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
+    interrupting: 'Wiederherstellung', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
     disabled: 'Ohne Intervall', unknown: 'Fällig ohne Historie', autoOff: 'Automatik aus',
     last: 'Letzte', next: 'Fällig', earliest: 'Zeitlich frühestens', now: 'Jetzt',
     interval: 'Intervall', lastMarker: 'Letzte Reinigung', dueMarker: 'Fälligkeit',
@@ -34,7 +34,7 @@ const TEXT = {
   en: {
     title: 'Cleaning plan', normal: 'Normal', due: 'Due', overdue: 'Overdue',
     waiting: 'Waiting', active: 'In active batch', cleaning: 'Cleaning now', reported_complete: 'Room completion reported', reported_skipped: 'Room skip reported', station: 'Station activity',
-    interrupting: 'Interrupting', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
+    interrupting: 'Recovery', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
     disabled: 'No interval', unknown: 'Due without history', autoOff: 'Automatic off',
     last: 'Last', next: 'Due', earliest: 'Earliest calendar slot', now: 'Now',
     interval: 'Interval', lastMarker: 'Last cleaning', dueMarker: 'Due date',

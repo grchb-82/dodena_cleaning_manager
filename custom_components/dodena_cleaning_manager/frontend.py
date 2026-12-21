@@ -10,7 +10,7 @@ from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
 ASSET_ROOT = f'/{DOMAIN}'
-ASSET_REVISION = '0.2.0-katharch'
+ASSET_REVISION = '0.2.1-katharch'
 CARD_URL = f'{ASSET_ROOT}/dodena-cleaning-card.js'
 PANEL_URL = f'{ASSET_ROOT}/katharch-panel.js?v={ASSET_REVISION}'
 PANEL_PATH = 'dodena-katharch'
@@ -25,6 +25,8 @@ async def register_card(hass):
         ('dodena-cleaning-card.js', 'frontend/dodena-cleaning-card.js'),
         ('katharch-panel.js', 'frontend/katharch-panel.js'),
         ('katharch-panel.css', 'frontend/katharch-panel.css'),
+        ('katharch-access.js', 'frontend/katharch-access.js'),
+        ('katharch-map.js', 'frontend/katharch-map.js'),
         ('brand/icon.png', 'brand/icon.png'),
         ('brand/dark_icon.png', 'brand/dark_icon.png'),
     )

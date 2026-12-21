@@ -12,7 +12,7 @@ from .const import DISPATCH_MINUTES
 
 
 LABELS = {
-    'interrupting': 'Laufender Auftrag wird unterbrochen',
+    'interrupting': 'Wiederherstellung nach früherer Unterbrechung',
     'immediate_pending': 'Sofortreinigung vorgemerkt',
     'paused': 'Raum pausiert', 'reserved': 'Vorheriger Auftrag noch nicht geklärt',
     'room_window_closed': 'Raumzeitfenster geschlossen', 'retry_delay': 'Wiederholungswartezeit',

@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight, separate_intervals
-from . import room_config, capabilities, profiles, room_timing, door_access, resource_config as rc
+from . import room_config, capabilities, profiles, room_timing, door_access, room_tags, resource_config as rc
 from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
@@ -176,6 +176,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
                     changes.update({k:'' for k in fields if isinstance(current[k],str) and k not in changes})
                 policies[robot] = rc.validate({**current, **changes})
                 policies = rc.validate_all(policies)
+                room_tags.validate(self.rooms, policies)
             except ValueError:
                 errors['base'] = 'invalid_resource_settings'
             else:

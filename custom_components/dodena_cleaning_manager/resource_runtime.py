@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 import logging
 from zoneinfo import ZoneInfo
-from . import resource_config as rc, resources, profiles, room_learning, completion
+from . import resource_config as rc, resources, profiles, room_learning, completion, room_tags
 from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
@@ -209,6 +209,12 @@ class ResourceRuntime:
             _LOGGER.exception('Unable to publish resource notification')
 
     async def tag_scanned(self, event):
+        # A conflicting room/maintenance assignment must never trigger both.
+        try:
+            if event.data.get('tag_id') in room_tags.configured_tags(self.manager.rooms):
+                return
+        except (ValueError, TypeError):
+            return
         target = rc.tag_target({r:self.configs[r] for r in self.robots()}, event.data)
         if not target:
             return

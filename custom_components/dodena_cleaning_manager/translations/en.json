@@ -990,7 +990,7 @@
     },
     "clean_room_now": {
       "name": "Clean room now",
-      "description": "Prioritize only the selected room, bypass schedules and safely interrupt an ongoing cleaning task.",
+      "description": "Prioritize only the selected room, bypass schedules and wait for any ongoing cleaning to finish.",
       "fields": {
         "area": {
           "name": "HA area",

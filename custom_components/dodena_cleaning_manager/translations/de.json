@@ -990,7 +990,7 @@
     },
     "clean_room_now": {
       "name": "Raum jetzt reinigen",
-      "description": "Reinigt nur den ausgewählten Raum mit Vorrang, auch bei geschlossenen Zeitfenstern. Unterbricht einen laufenden Auftrag nach Sicherheitsprüfung.",
+      "description": "Reinigt nur den ausgewählten Raum mit Vorrang, auch bei geschlossenen Zeitfenstern. Wartet, bis die laufende Reinigung abgeschlossen ist.",
       "fields": {
         "area": {
           "name": "HA-Bereich",

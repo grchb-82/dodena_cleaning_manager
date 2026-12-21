@@ -11,7 +11,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
-from . import mop_batches, dispatch_recovery, manual_queue, door_access
+from . import mop_batches, dispatch_recovery, manual_queue, door_access, room_tags
 from .const import DOMAIN, NAME, DISPATCH_MINUTES
 from .planning import STATION_WAIT
 from . import room_learning
@@ -43,6 +43,7 @@ class Manager:
         self.state_unsub = None
         self.task_unsub = None
         self.door_unsub = None
+        self.room_tag_unsub = None
         self.closing = False
         self.configuration_pending = False
         self.resources = ResourceRuntime(self)
@@ -150,10 +151,45 @@ class Manager:
             bus = getattr(self.hass, 'bus', None)
             if bus is not None:
                 self.task_unsub = bus.async_listen('dreame_vacuum_task_status', self.task_event)
-        doors = door_access.watched_entities(self.rooms)
-        if doors:
-            self.door_unsub = async_track_state_change_event(self.hass, doors, self.door_changed)
+        self.refresh_door_listener()
+        bus = getattr(self.hass, 'bus', None)
+        if bus is not None:
+            self.room_tag_unsub = bus.async_listen('tag_scanned', self.room_tag_scanned)
         self.resources.start()
+
+    def refresh_door_listener(self):
+        """Install the replacement before releasing the old subscription."""
+        from homeassistant.helpers.event import async_track_state_change_event
+        doors = door_access.watched_entities(self.rooms)
+        unsubscribe = (async_track_state_change_event(self.hass, doors, self.door_changed)
+                       if doors else None)
+        previous = self.door_unsub
+        self.door_unsub = unsubscribe
+        if previous:
+            previous()
+
+    async def room_tag_scanned(self, event):
+        """Queue only; the normal monitor starts eligible priority work."""
+        async with self.lock:
+            if (self.hass.state is not CoreState.running or self.closing
+                    or self.configuration_pending or not self.configuration_is_current()):
+                return
+            target = room_tags.target(self.rooms, self.entry.options.get('resource_policies', {}), event.data)
+            if target is None:
+                return
+            key, priority = target
+            if (not model.room_enabled(self.state, key) or model.in_flight(self.state, key)
+                    or not room_config.mappings(self.rooms[key])):
+                return
+            state = deepcopy(self.state)
+            pending = state['rooms'][key]['pending']
+            if pending is None:
+                model.request(state, key, utcnow())
+            if priority and key not in immediate.requests(state):
+                state.setdefault('immediate_requests', {})[key] = {
+                    'at': utcnow(), 'robot': immediate.chosen_robot(self, key), 'source': 'tag'}
+            if state != self.state:
+                await self.commit(state)
 
     async def door_changed(self, event):
         """Refresh access explanations; never trigger an automatic clean from an event."""
@@ -204,6 +240,9 @@ class Manager:
         if self.door_unsub:
             self.door_unsub()
             self.door_unsub = None
+        if self.room_tag_unsub:
+            self.room_tag_unsub()
+            self.room_tag_unsub = None
         if self.task_unsub:
             self.task_unsub()
             self.task_unsub = None
@@ -805,15 +844,13 @@ class Manager:
             raise HomeAssistantError(f'{NAME} is unloading or being configured')
 
     async def clean_room_now(self, key, override=None):
-        """Explicit priority action: persist before stopping or starting a robot."""
+        """Persist a priority intent without interrupting an existing cleaning."""
         async with self.lock:
             self.check_manual()
             if key not in self.rooms or not room_config.mappings(self.rooms[key]):
                 raise HomeAssistantError('Unknown room or missing robot assignment')
             robot = immediate.chosen_robot(self, key)
-            batch = self.state['active'].get(robot)
-            if (batch and set(batch['jobs']) == {key} and key not in batch.get('settled', {})
-                    and self.telemetry(robot).get('state') not in ('docked', 'idle')):
+            if model.unresolved(self.state, key):
                 if override is not None:
                     raise HomeAssistantError('Room already has an active batch')
                 return
@@ -827,11 +864,8 @@ class Manager:
             if key not in intents:
                 intents[key] = {'at': utcnow(), 'robot': robot}
                 state['rooms'][key]['last_request'] = utcnow()
-            else:
-                marker = immediate.interruptions(state).get(robot, {})
-                for kind in ('stop_cleaning', 'return_to_base'):
-                    if marker.get(kind, {}).get('attempts', 0) >= immediate.MAX_ATTEMPTS:
-                        marker.pop(kind, None)
+            elif intents[key].get('source') == 'tag':
+                intents[key].pop('source')
             if state != self.state:
                 await self.commit(state)
             await immediate.advance(self, utcnow(), robot)

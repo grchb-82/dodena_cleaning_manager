@@ -1,20 +1,23 @@
 /* Native Home Assistant panel for DODENA KATHARCH. No additional backend API. */
-import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.0-katharch';
+import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.1-katharch';
+import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.1';
+import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.1';
 
 const DOMAIN = 'dodena_cleaning_manager';
 const ASSETS = '/dodena_cleaning_manager';
-const REVISION = '0.2.0-katharch';
+const REVISION = '0.2.1-katharch';
 const SCHEMA = 'dodena_cleaning_plan_v1';
 const NAVIGATION = [
   ['overview', 'mdi:view-dashboard-outline'],
   ['rooms', 'mdi:floor-plan'],
+  ['map', 'mdi:map-outline'],
   ['planning', 'mdi:chart-gantt'],
   ['maintenance', 'mdi:tools'],
   ['settings', 'mdi:cog-outline'],
 ];
 const TEXT = {
   de: {
-    overview:'Übersicht', rooms:'Räume', planning:'Reinigungsplanung', maintenance:'Wartung',
+    overview:'Übersicht', rooms:'Räume', map:'Karte', planning:'Reinigungsplanung', maintenance:'Wartung',
     settings:'Einstellungen', menu:'Home-Assistant-Menü öffnen', roomCount:'Räume',
     waiting:'Wartende Aufträge', cleaning:'Wird gerade gereinigt', doorBlocked:'Türgesperrte Aufträge',
     current:'Aktive Reinigungsaufträge', jobs:'Offene Reinigungsaufträge', noActive:'Keine aktive Reinigung.',
@@ -28,12 +31,12 @@ const TEXT = {
     door_sensor_unavailable:'Türsensor nicht verfügbar', paused:'Pausiert', idle:'Keine Anfrage',
     pending:'Wartet', active:'Im Sammelauftrag', station:'Stationsaktivität',
     review:'Prüfung nötig', reported_complete:'Raumabschluss gemeldet',
-    reported_skipped:'Überspringen gemeldet', interrupting:'Unterbrechung läuft',
+    reported_skipped:'Überspringen gemeldet', interrupting:'Wiederherstellung',
     immediate:'Sofortauftrag vorgemerkt', request:'Reinigung anfordern',
     start:'Jetzt reinigen', cancel:'Auftrag stornieren', working:'Anfrage wird übermittelt …',
     accepted:'Anfrage übermittelt. Der Live-Status zeigt die weitere Verarbeitung.',
     failed:'Anfrage fehlgeschlagen.', notAllowed:'Aktion nicht verfügbar; bitte Integration und Berechtigungen prüfen.',
-    confirmStart:'Sofortreinigung anfordern? Eine laufende Reinigung kann dadurch unterbrochen werden, sobald die Sicherheits- und Türfreigaben erfüllt sind.',
+    confirmStart:'Priorisierte Reinigung anfordern? Laufende Aufträge werden zuerst vollständig abgeschlossen.',
     confirmCancel:'Wartenden Auftrag stornieren? Eine bereits laufende Reinigung wird dadurch nicht gestoppt.',
     adminOnly:'Reinigungsaktionen und Konfiguration stehen Administratoren zur Verfügung.',
     trustedOnly:'Die Planung ist sichtbar. Für Reinigungsaktionen muss der zugehörige Planungssensor eindeutig registriert sein. Lade die Integration neu.',
@@ -43,10 +46,18 @@ const TEXT = {
     dust_bag_status:'Staubbeutel prüfen', detergent:'Reinigungsmittel',
     main_brush:'Hauptbürste', side_brush:'Seitenbürste', filter:'Filter', dust_bag:'Staubbeutel',
     replacement:'Austausch erforderlich', check:'Prüfen', resources:'Ressourcen',
-    configure:'Integration konfigurieren', configHint:'Raumzuordnung, Türfreigabe, Intervalle, Reinigungsprofile, Sammeloptimierung und Wartungsparameter werden im nativen Integrationsdialog verwaltet.',
+    accessSettings:'Türfreigabe und NFC', doorSensors:'Türkontakte', doorHint:'Alle ausgewählten Kontakte müssen offen sein. Keine Auswahl deaktiviert die Türprüfung.',
+    filterSensors:'Binärsensoren suchen', regularTag:'NFC / RFID: Reguläre Reinigung', priorityTag:'NFC / RFID: Priorisierte Reinigung',
+    tagHint:'Optionale Home-Assistant-Tag-IDs. Ein Tag darf nur einer Funktion zugeordnet sein. Laufende Reinigung wird nie unterbrochen.',
+    damagedAccess:'Ungültige bisherige Einstellungen. Bitte Zuordnung korrigieren.', back:'Zurück', save:'Speichern', saved:'Raumeinstellungen gespeichert.',
+    selectMap:'Karte auswählen', liveMap:'Live-Karte', floor:'Etage', noMap:'Keine zugängliche Dreame-Karte gefunden.',
+    noMapImage:'Kartenbild nicht verfügbar.', noMapMatch:'Keine eindeutige Raumzuordnung zu dieser Karte.',
+    liveMapHint:'Roboterposition und Fahrspur stammen aus der Dreame-Kamera. Statusmarker nur bei eindeutig kalibrierten Räumen.',
+    savedMapHint:'Gespeicherte Etagenkarte. Keine Live-Position auf dieser Karte.',
+    configure:'Integration konfigurieren', configHint:'Raumzuordnung, Intervalle, Reinigungsprofile, Sammeloptimierung und Wartungsparameter werden im nativen Integrationsdialog verwaltet. Türkontakte und NFC-Tags lassen sich unter Räume bearbeiten.',
   },
   en: {
-    overview:'Overview', rooms:'Rooms', planning:'Cleaning plan', maintenance:'Maintenance',
+    overview:'Overview', rooms:'Rooms', map:'Map', planning:'Cleaning plan', maintenance:'Maintenance',
     settings:'Settings', menu:'Open Home Assistant menu', roomCount:'Rooms',
     waiting:'Queued requests', cleaning:'Cleaning now', doorBlocked:'Door-blocked requests',
     current:'Active cleaning batches', jobs:'Pending cleaning requests', noActive:'No active cleaning.',
@@ -60,12 +71,12 @@ const TEXT = {
     door_sensor_unavailable:'Door sensor unavailable', paused:'Paused', idle:'No request',
     pending:'Waiting', active:'In active batch', station:'Station activity',
     review:'Review required', reported_complete:'Room completion reported',
-    reported_skipped:'Room skip reported', interrupting:'Interrupting',
+    reported_skipped:'Room skip reported', interrupting:'Recovery',
     immediate:'Priority request queued', request:'Request cleaning',
     start:'Clean now', cancel:'Cancel request', working:'Submitting request …',
     accepted:'Request submitted. The live status shows further processing.',
     failed:'Request failed.', notAllowed:'Action unavailable; check the integration and permissions.',
-    confirmStart:'Request priority cleaning? An ongoing cleaning may be interrupted once safety and door access conditions are satisfied.',
+    confirmStart:'Request priority cleaning? Ongoing cleaning will finish first.',
     confirmCancel:'Cancel the queued request? This will not stop an already running cleaning.',
     adminOnly:'Cleaning actions and configuration are available to administrators.',
     trustedOnly:'The plan is visible. Cleaning actions require an unambiguous registered planning sensor. Reload the integration.',
@@ -75,7 +86,15 @@ const TEXT = {
     dust_bag_status:'Check dust bag', detergent:'Detergent',
     main_brush:'Main brush', side_brush:'Side brush', filter:'Filter', dust_bag:'Dust bag',
     replacement:'Replacement required', check:'Check', resources:'Resources',
-    configure:'Configure integration', configHint:'Room mapping, door access, intervals, cleaning profiles, batch optimization and maintenance settings are managed in the native integration options.',
+    accessSettings:'Door access and NFC', doorSensors:'Door contacts', doorHint:'All selected contacts must report open. No selection disables the door gate.',
+    filterSensors:'Search binary sensors', regularTag:'NFC / RFID: Regular cleaning', priorityTag:'NFC / RFID: Priority cleaning',
+    tagHint:'Optional Home Assistant tag IDs. Each tag must have one assignment. Ongoing cleaning is never interrupted.',
+    damagedAccess:'Invalid stored settings. Please correct the assignment.', back:'Back', save:'Save', saved:'Room settings saved.',
+    selectMap:'Select map', liveMap:'Live map', floor:'Floor', noMap:'No accessible Dreame map found.',
+    noMapImage:'Map image unavailable.', noMapMatch:'No verified room assignment for this map.',
+    liveMapHint:'Robot position and path come from the Dreame camera. Status markers require verified room calibration.',
+    savedMapHint:'Saved floor map. It does not show a live robot position.',
+    configure:'Configure integration', configHint:'Room mapping, intervals, cleaning profiles, batch optimization and maintenance settings are managed in the native integration options. Edit door contacts and NFC tags under Rooms.',
   },
 };
 const BLOCKED = new Set(['door_closed','door_sensor_unavailable']);
@@ -161,6 +180,8 @@ class KatharchPanel extends HTMLElement {
     this._page='overview';
     this._feedback=null;
     this._busy=false;
+    this._editor=null;
+    this._mapEntity=null;
   }
   set panel(value) {this._panel=value;this.sync(true);}
   set hass(value) {this._hass=value;this.sync();}
@@ -184,7 +205,7 @@ class KatharchPanel extends HTMLElement {
     const brand=add(header,'div','brand');
     const mark=add(brand,'div','wordmark');
     add(mark,'span','','DODENA'); add(mark,'strong','','KATHARCH');
-    add(brand,'div','version','v0.2.0');
+    add(brand,'div','version','v0.2.1');
     const layout=node('div','layout');
     this._nav=add(layout,'nav','nav');
     this._content=add(layout,'main','content');
@@ -197,7 +218,9 @@ class KatharchPanel extends HTMLElement {
 
   navigate(page) {
     if(!NAVIGATION.some(([key])=>key===page)) return;
+    if(this._editor?.saving) return;
     this._page=page;
+    this._editor=null;
     this._card=null;
     this.sync(true);
   }
@@ -207,12 +230,19 @@ class KatharchPanel extends HTMLElement {
     if(!this._body) this.buildShell();
     const source=this.source, lang=language(this._hass);
     const dark=this._hass?.themes?.darkMode===true;
-    const changed=force || this._previous?.state!==source?.state || this._previous?.id!==source?.id
+    const cameras=this._page==='map'?mapChoices(source,this._hass).flatMap(item=>[item.state,this._hass.states[item.robot]]):[];
+    const mapsChanged=cameras.length!==(this._previous?.cameras?.length||0)
+      || cameras.some((state,index)=>state!==this._previous?.cameras?.[index]);
+    const editorRetained=this._editor && this.admin && source?.trusted
+      && source.id===this._editor.sourceId && roomRows(source).some(row=>row.id===this._editor.key);
+    if(this._editor && !editorRetained) this._editor=null;
+    const keepEditor=editorRetained && !force && this._previous?.lang===lang;
+    const changed=force || mapsChanged || this._previous?.state!==source?.state || this._previous?.id!==source?.id
       || this._previous?.trusted!==source?.trusted || this._previous?.lang!==lang
       || this._previous?.admin!==this.admin || this._previous?.dark!==dark
       || this._previous?.zone!==this._hass?.config?.time_zone;
     this._previous={state:source?.state,id:source?.id,trusted:source?.trusted,lang,
-      admin:this.admin,dark,zone:this._hass?.config?.time_zone};
+      admin:this.admin,dark,zone:this._hass?.config?.time_zone,cameras};
     if(!changed) return;
     this.toggleAttribute('dark',dark);
     this._logo.src=ASSETS+'/brand/'+(dark?'dark_icon.png':'icon.png');
@@ -221,6 +251,7 @@ class KatharchPanel extends HTMLElement {
     this.renderNav();
     this.renderNotice(source);
     this.renderFeedback();
+    if(keepEditor) return;
     if(this._page==='planning') this.renderPlan(source);
     else {
       this._card=null;
@@ -228,6 +259,7 @@ class KatharchPanel extends HTMLElement {
       add(this._body,'h1','',this.text[this._page]);
       if(this._page==='overview') this.renderOverview(source);
       if(this._page==='rooms') this.renderRooms(source);
+      if(this._page==='map') this.renderMapPage(source);
       if(this._page==='maintenance') this.renderMaintenance(source);
       if(this._page==='settings') this.renderSettings();
     }
@@ -311,11 +343,16 @@ class KatharchPanel extends HTMLElement {
     const actions=add(this._body,'div','actions');
     this.navButton(actions,'rooms',t.showRooms);
     this.navButton(actions,'planning',t.showPlan);
+    this.navButton(actions,'map',t.map);
   }
 
   renderRooms(source) {
     const t=this.text, rows=roomRows(source);
     if(!source) return;
+    if(this._editor) {
+      renderAccess(this._body,this._editor,this._hass,t,()=>this.saveAccess(),()=>{this._editor=null;this.sync(true);});
+      return;
+    }
     if(!rows.length) {add(this._body,'p','empty',t.noRooms);return;}
     if(!this.admin) add(this._body,'p','muted',t.adminOnly);
     else if(!source.trusted) add(this._body,'p','muted',t.trustedOnly);
@@ -342,8 +379,49 @@ class KatharchPanel extends HTMLElement {
           button.disabled=this._busy || !actionAvailable(row,action);
           button.addEventListener('click',()=>this.runAction(row.id,action));
         }
+        const edit=add(actions,'button','action',t.accessSettings);
+        edit.type='button';edit.disabled=this._busy;
+        edit.addEventListener('click',()=>this.openAccess(row));
       }
     }
+  }
+
+  renderMapPage(source) {
+    renderMap(this._body,source,this._hass,roomRows(source),this.text,this._mapEntity,
+      entity=>{this._mapEntity=entity;this.sync(true);},rowStatus);
+  }
+
+  accessAllowed(key) {
+    return this.admin && this.source?.trusted && roomRows(this.source).some(row=>row.id===key);
+  }
+
+  async openAccess(row) {
+    if(!this.accessAllowed(row.id)||this._busy||this._editor) return;
+    const editor={key:row.id,name:row.name,sourceId:this.source.id,loading:true};
+    this._editor=editor;this.sync(true);
+    try {
+      const data=await this._hass.callWS({type:DOMAIN+'/room_access/get',room:row.id});
+      if(this._editor!==editor||!this.accessAllowed(row.id)) return;
+      editor.draft=accessDraft(data);
+    } catch(error) {
+      editor.error=this.text.failed+' '+String(error?.message||'').slice(0,240);
+    } finally {editor.loading=false;if(this._editor===editor)this.sync(true);}
+  }
+
+  async saveAccess() {
+    const editor=this._editor;
+    if(!editor?.draft||editor.saving||!this.accessAllowed(editor.key)) return;
+    const draft=editor.draft;
+    editor.saving=true;editor.error=null;this.sync(true);
+    try {
+      await this._hass.callWS({type:DOMAIN+'/room_access/set',room:editor.key,revision:draft.revision,
+        door_sensors:[...draft.doors],request_tag:draft.request_tag.trim(),priority_tag:draft.priority_tag.trim()});
+      if(this._editor===editor) {
+        this._editor=null;this._feedback={text:this.text.saved};
+      }
+    } catch(error) {
+      editor.error=this.text.failed+' '+String(error?.message||'').slice(0,240);
+    } finally {editor.saving=false;this.sync(true);}
   }
 
   async runAction(key,action) {

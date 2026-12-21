@@ -5,7 +5,7 @@ from datetime import timedelta
 from . import due_forecast, model, room_learning, map_learning, resource_config as rc, detergents
 from .completion import MOP_CHANGE_WAIT, informational_wait, segment_set, mop_change_phase, recharging, aware_time
 from .queue_overview import QueueOverview, next_check, review_required
-from . import door_access
+from . import door_access, map_sources
 from .diagnostic_messages import describe
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -79,6 +79,7 @@ def robot_label(manager, robot):
 def snapshot(manager, now):
     state = manager.state
     active = {}
+    active_assignment = {}
     overview = QueueOverview(manager, now)
     active_details = overview.active_rooms()
     for robot, batch in state['active'].items():
@@ -86,6 +87,8 @@ def snapshot(manager, now):
         telemetry = reader(robot) if reader else {}
         for key in batch['jobs']:
             if key not in batch.get('settled', {}):
+                map_ids = batch.get('map_ids', [])
+                active_assignment[key] = {'vacuum': robot, 'map_id': map_ids[0] if len(map_ids) == 1 else None}
                 active[key] = room_activity(batch, telemetry, key,
                     interrupting=robot in state.get('interruptions', {}), now=now)
     rows = []
@@ -111,6 +114,8 @@ def snapshot(manager, now):
         if dispatch_only and not start:
             start = {**last, 'message': describe(last, overview.language)}
         rows.append({'id': key, 'name': config['name'],
+                     'map_assignments': [{field: item.get(field) for field in ('vacuum', 'map_id', 'segment')}
+                                         for item in mappings(config)],
                      'last_cleaning': iso(model.room_timestamp(room.get('last_success'))),
                      'last_vacuum': iso(model.room_timestamp(room.get('last_vacuum'))),
                      'last_mop': iso(model.room_timestamp(room.get('last_mop'))),
@@ -121,7 +126,7 @@ def snapshot(manager, now):
                      'paused': f['paused'], 'pending': f['pending'],
                      'immediate': key in state.get('immediate_requests', {}),
                      'manual_drain': key in state.get('manual_queue', {}) and bool(room.get('pending')),
-                     'activity': active.get(key), 'automatic_enabled': f['automatic_enabled'],
+                     'activity': active.get(key), 'activity_assignment': active_assignment.get(key), 'automatic_enabled': f['automatic_enabled'],
                      'overdue_hours': f['overdue_hours'],
                      'last_result': None if dispatch_only else last.get('result'),
                      'last_result_code': None if dispatch_only else last.get('code'),
@@ -141,6 +146,7 @@ def snapshot(manager, now):
         reader = getattr(manager, 'robot_health_snapshot', None) or getattr(manager, 'telemetry', None)
         detail = robot_health.details(reader(robot) if reader else {})
         result['robot_health'].append({'robot': robot, 'label': robot_label(manager, robot), **detail})
+    result['map_cameras'] = map_sources.cameras(manager.hass, [item['robot'] for item in result['robot_health']])
     result['observed_phases'] = {robot: dict(phase, minutes_by_phase=dict(phase['minutes_by_phase']))
                                  for robot, phase in state.get('last_observed_phases', {}).items()
                                  if isinstance(phase, dict) and isinstance(phase.get('minutes_by_phase'), dict)}
