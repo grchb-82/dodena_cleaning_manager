@@ -152,7 +152,8 @@ class QueueSensor(ManagerEntity, SensorEntity):
         for key in set(pending) & set(intents):
             pending[key]['priority'] = 'immediate'
             pending[key]['immediate_requested'] = True
-            if pending[key]['door_access'] not in door_access.BLOCKERS:
+            if (pending[key]['door_access'] not in door_access.BLOCKERS
+                    and pending[key]['status'] != 'priority_start_failed'):
                 pending[key]['status'] = 'immediate_pending'
                 pending[key]['status_message'] = 'Sofortreinigung vorgemerkt – wartet auf sichere Freigabe'
             pending[key]['earliest_scheduled_check'] = None

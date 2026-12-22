@@ -14,6 +14,7 @@ from .const import DISPATCH_MINUTES
 LABELS = {
     'interrupting': 'Wiederherstellung nach früherer Unterbrechung',
     'immediate_pending': 'Sofortreinigung vorgemerkt',
+    'priority_start_failed': 'Sofortauftrag: Startfehler',
     'paused': 'Raum pausiert', 'reserved': 'Vorheriger Auftrag noch nicht geklärt',
     'room_window_closed': 'Raumzeitfenster geschlossen', 'retry_delay': 'Wiederholungswartezeit',
     'no_assignment': 'Kein Roboter zugeordnet', 'duplicate_mapping': 'Mehrdeutige Raumzuordnung',
@@ -41,6 +42,8 @@ LABELS = {
 def label(code, language):
     if str(language).lower().startswith('de'):
         return LABELS.get(code, code)
+    if code == 'priority_start_failed':
+        return 'Priority request: start failed'
     if code == door_access.CLOSED:
         return 'Waiting for door to open'
     if code == door_access.UNKNOWN:
@@ -174,6 +177,9 @@ class QueueOverview:
     def pending(self, key, config, room, job):
         access = door_access.status(self.manager.hass, config)
         blockers = [access] if access in door_access.BLOCKERS else []
+        failure = immediate.start_failure(self.state, key)
+        if failure is not None:
+            blockers.insert(0, 'priority_start_failed')
         intent = self.manual.get(key)
         drain = intent is not None
         if not model.room_enabled(self.state, key):
@@ -235,7 +241,10 @@ class QueueOverview:
         result['next_check'] = check.isoformat() if check else None
         errors = [issue for issue in self.state.get('start_errors', {}).values()
                   if key in issue.get('rooms', []) and model.room_timestamp(issue.get('at')) is not None]
-        if errors:
+        if failure is not None:
+            latest = {field: failure[field] for field in ('at', 'code', 'detail')}
+            result['last_start_error'] = {**latest, 'message': describe(latest, self.language)}
+        elif errors:
             latest = max(errors, key=lambda issue: model.room_timestamp(issue['at']))
             # Historical information, not an assertion that the error still applies.
             if queued is None or model.room_timestamp(latest['at']) >= queued:

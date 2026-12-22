@@ -249,12 +249,17 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
         except (ProfileError, ImportError, AttributeError):
             return {}
         for field in ('cleaning_mode', 'suction_level', 'cleaning_route', 'custom_mopping_route'):
-            if field != 'cleaning_mode' and room.get('cleaning_mode', 'inherit') not in ('inherit', mode):
-                continue
             try:
                 entity = adapter.entity(robot, room['segment'], field)
                 value = self.hass.states.get(entity)
+            except MissingRoomEntity:
+                # A confirmed missing registry target cannot be written in
+                # any mode. Preserve the existing value for explicit repair.
+                result[field] = []
+                continue
             except (ProfileError, ImportError, AttributeError):
+                continue
+            if field != 'cleaning_mode' and room.get('cleaning_mode', 'inherit') not in ('inherit', mode):
                 continue
             if not value:
                 continue

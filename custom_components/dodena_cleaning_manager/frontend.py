@@ -10,7 +10,7 @@ from .const import DOMAIN, NAME
 
 _LOGGER = logging.getLogger(__name__)
 ASSET_ROOT = f'/{DOMAIN}'
-ASSET_REVISION = '0.2.1-katharch'
+ASSET_REVISION = '0.2.2-katharch'
 CARD_URL = f'{ASSET_ROOT}/dodena-cleaning-card.js'
 PANEL_URL = f'{ASSET_ROOT}/katharch-panel.js?v={ASSET_REVISION}'
 PANEL_PATH = 'dodena-katharch'

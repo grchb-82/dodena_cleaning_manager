@@ -1,9 +1,10 @@
 # Commit title
 
-Preserve active cleaning and add room NFC controls and Dreame maps
+Fix mop-change completion correlation and stalled priority cleaning
 
 # Commit notes
 
-- Queue priority cleaning until active cleaning and station operations have completed; preserve door access checks and pending requests.
-- Add an administrator room editor for door contacts and separate regular and priority NFC/RFID tags, with duplicate-assignment protection.
-- Display live and saved Dreame maps with verified room status markers in the KATHARCH sidebar.
+- Defer transient segment conflicts during a confirmed Dreame mop change while preserving strict completion correlation.
+- Suspend priority requests after confirmed pre-dispatch failures, retain their queued profiles and expose the cause without reserving the robot.
+- Allow explicit retries or cancellation of suspended requests and prevent invalid map assignments from blocking eligible rooms.
+- Restrict room profile choices when the required Dreame registry entity is missing.

@@ -1,6 +1,6 @@
 # DODENA KATHARCH
 
-Version **0.2.1 – Raumzugang, NFC und Kartenansicht**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.2.2 – Fehlerkorrekturen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## KATHARCH in der Home-Assistant-Seitenleiste
 
@@ -15,7 +15,7 @@ Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** 
 
 Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
 
-### Aktualisierung auf KATHARCH 0.2.1
+### Aktualisierung auf KATHARCH 0.2.2
 
 Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
 
@@ -23,8 +23,8 @@ Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließ
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.2.1 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.1-katharch`, Typ: **JavaScript-Modul**.
+1. Version 0.2.2 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.2-katharch`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -62,7 +62,7 @@ In den Dreame-Integrationsoptionen unter **Versteckte Kartenobjekte** den Eintra
 
 Nach einem HA-Neustart wartet der Abschlussabgleich bis Home Assistant vollständig gestartet ist und anschließend 90 Sekunden auf die Wiederherstellung der Telemetrie. Gespeicherte, bestätigte Segmentbefehle behalten ihre Nachweise; ein fehlender Startnachweis darf nur durch einen neuen eindeutigen Start oder ein passendes Abschlussereignis ergänzt werden. Frischer Verlauf, Karte und Reinigungszähler bleiben erforderlich. Verspätete explizite Segmentergebnisse werden auch bei bereits leerer aktiver Raumliste berücksichtigt. Aktuelle Roboter- oder Stationsfehler werden vom Unterbrechungsgrund des Verlaufs unterschieden.
 
-Ein gemeldeter Moppwechsel erscheint als Stationsaktivität, auch wenn Home Assistant den Roboter als `idle` anzeigt. Nach einem passenden Start und einem neuen Reinigungszähler wartet der Manager auf den Verlauf. Fehlen dort eindeutige Ergebnisse für einzelne Räume, bleiben die betreffenden Räume bis zu passenden Abschlussdaten oder einer manuellen Auflösung reserviert.
+Ein gemeldeter Moppwechsel erscheint als Stationsaktivität, auch wenn Home Assistant den Roboter als `idle` anzeigt. Wenn Dreame währenddessen noch den vorherigen Reinigungsmodus meldet, wird eine abweichende Segmentliste aus einem Start- oder Abschlussereignis ohne negative Raumdaten oder widersprüchliches früheres Abschlussereignis nicht als anderer Reinigungsauftrag gewertet. Eine erfolgreiche Buchung erfordert weiterhin die eindeutigen Abschlussdaten. Nach einem passenden Start und einem neuen Reinigungszähler wartet der Manager auf den Verlauf. Fehlen dort eindeutige Ergebnisse für einzelne Räume, bleiben die betreffenden Räume bis zu passenden Abschlussdaten oder einer manuellen Auflösung reserviert.
 
 Für Aufträge ohne einen solchen Abschlussnachweis setzt die automatische Freigabe mindestens fünf Minuten fortlaufende sichere Dock-Beobachtung und ein Auftragsalter von mindestens 15 Minuten voraus. Zehn Minuten ohne Fortschritt bei der Abschlussprüfung oder in derselben Moppwechselphase können zu einer Warnung führen. Unterbrochene Tankbeobachtungen werden nicht als Kalibrierung verwendet.
 
@@ -111,13 +111,14 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 ## Priorisierte Einzelraumreinigung und Moppgruppen
 
 - **Raum jetzt reinigen** gilt auch bei deaktiviertem automatischem Sammelversand. Der Auftrag bleibt über Neustarts erhalten und wird außerhalb regulärer Prüftermine weiterverarbeitet. Wiederholte Tastendrücke erzeugen keine parallelen Aufträge. Der Binärsensor „Sofortreinigung vorgemerkt“ und die Wartelistenattribute `immediate_rooms` und `immediate_count` zeigen die Anforderung.
+- Scheitert die Vorbereitung eines Sofortauftrags nachweislich vor dem eigentlichen Reinigungsbefehl (z. B. bei fehlender Dreame-Raumentität), bleibt der Auftrag mit **Sofortauftrag: Startfehler** und der Ursache vorgemerkt. Er beansprucht den Roboter nicht weiter. Nach Korrektur der Einstellungen den Auftrag über **Jetzt reinigen** erneut starten oder über **Auftrag stornieren** löschen. Wiederholte NFC-Scans lösen keinen erneuten Vorbereitungsversuch aus. Einen bereits gespeicherten inkompatiblen Einmalauftrag zuerst stornieren und mit korrigiertem Profil neu anlegen. Ein unklarer Befehlsversand bleibt dagegen reserviert.
 - Eine laufende DODENA- oder extern gestartete Reinigung wird nicht unterbrochen. Der priorisierte Auftrag wartet auf ihren Abschluss sowie die sichere Roboterbereitschaft und die Türfreigabe. Freigegebene priorisierte Aufträge werden je Roboter in Anforderungsreihenfolge bearbeitet.
 - Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei aktiviertem automatischem Dreame-Moppwechsel bleibt jede Moppart in einem eigenen Auftrag. Toiletten werden innerhalb ihres Auftrags zuletzt eingeplant. Die Moppart wird aus der Dreame-Zuordnung für den Raum auf der aktiven Karte gelesen.
 - Bei Bedarf wird die vollständige Dreame-Kartenreihenfolge vor dem Start gespeichert, geschrieben und verifiziert. Nach dem Auftrag wird die ursprüngliche Reihenfolge auf derselben Karte wiederhergestellt, sofern keine abweichende externe Änderung erkennbar ist. Fehlende Zuordnungen oder eine nicht bestätigte Reihenfolge verhindern den Sammelstart. Eine ausstehende Wiederherstellung kann den Roboter bis zur erneuten Auswahl der ursprünglichen Karte blockieren. DODENA erzwingt keine zusätzliche Moppwäsche; tatsächliche Wäsche und physische Reihenfolge hängen von Dreame ab.
 
 ## Sichere Wiederherstellung ungeklärter Sammelaufträge
 
-- Eine vollständige, passende Segmentliste muss zu Beginn beobachtet werden. Danach dürfen aktive Segmentlisten kleiner werden. Fehlende Segmente beweisen keine Reinigung; Ergebnisse aus Teillisten werden nicht als positiver Nachweis übernommen. Fremde Segmente und widersprüchliche Abschlussdaten bleiben Fehler. Blockierte Raum-IDs werden sowohl als Ganzzahlen als auch als numerische Zeichenketten akzeptiert; doppelte IDs werden abgewiesen.
+- Eine vollständige, passende Segmentliste muss zu Beginn beobachtet werden, sofern nicht ein eindeutiger späterer Verlauf oder ein passendes Abschlussereignis den Auftrag bestätigt. Abweichende Segmentmeldungen während eines ausdrücklich erkannten Moppwechsels werden zunächst zurückgestellt. Danach dürfen aktive Segmentlisten kleiner werden. Fehlende Segmente beweisen keine Reinigung; Ergebnisse aus Teillisten werden nicht als positiver Nachweis übernommen. Fremde Segmente und widersprüchliche Abschlussdaten bleiben Fehler. Blockierte Raum-IDs werden sowohl als Ganzzahlen als auch als numerische Zeichenketten akzeptiert; doppelte IDs werden abgewiesen.
 - Wenn ein gesendeter oder ungewisser Auftrag nicht abschließend zugeordnet werden kann, wird er nach mindestens 15 Minuten seit Versand/Reservierung und mindestens fünf Minuten wiederholt bestätigter Stationsruhe ohne Fortschritt der Abschlussdaten freigegeben. Ist ein beobachteter Lauf mit neuem Reinigungszähler bereits zur Prüfung verspäteter Abschlussdaten vorgemerkt, bleibt er reserviert. Zur automatischen Freigabe sind `docked`, `task_status=completed`, eine gültige Karte, ein gültiger Reinigungszähler, verfügbare Historie, kein Roboterfehler, keine Moppwäsche, kein Moppwechsel, keine Staubentleerung und alle relevanten Dreame-Aktivitätsflags ausdrücklich `false` erforderlich. Trocknung der Station allein ist zulässig. Karten-/Zählerwechsel, Beobachtungslücken über 90 Sekunden, widersprüchliche Daten oder Neustarts beginnen die Ruheprüfung neu. Diese Freigabe ist ausschließlich aus lokalen HA-Zuständen abgeleitet, keine direkte physische Messung.
 - Bereits bestätigte Raumergebnisse bleiben verbucht. Alle übrigen Räume werden als **Abschluss nicht nachweisbar** (`completion_unconfirmed`, Quelle `recovery`) mit ursprünglichem Auftrag und bisheriger Wartezeit zurückgestellt. Sie erhalten die konfigurierte Wiederholungswartezeit (Standard 120 Minuten). Die Freigabe erzeugt keinen Reinigungsbefehl und keinen falschen Erfolgszeitstempel. Andere wartende Räume werden bei der nächsten regulären Viertelstundenprüfung nach den normalen Versandregeln berücksichtigt. Unklare Verbrauchszyklen werden von der Kalibrierung ausgeschlossen; ältere Lernstichproben und Wartungshistorien werden nicht gelöscht.
 - Bei fehlender eindeutiger Stations- oder Aufgabeninformation bleibt der Roboter reserviert. In diesem Fall ist weiterhin eine manuelle Auflösung nach Prüfung des tatsächlichen Zustands möglich. Wiederholte unbestätigte Aufträge können erneute Reinigungen verursachen; bei anhaltenden Problemen die automatische Steuerung ausschalten und Diagnose prüfen.

@@ -95,7 +95,11 @@ def mop_change_phase(snapshot):
     state = snapshot.get('robot_state')
     if state in MOP_CHANGE_STATES:
         return state
-    if (state is None and snapshot.get('state') == 'idle'
+    # robot_state can still contain the preceding cleaning mode while
+    # the task type has already switched to a mop change.
+    if (state in (None, 'sweeping', 'mopping', 'sweeping_and_mopping',
+                  'second_cleaning', 'mopping_after_sweeping')
+            and snapshot.get('state') == 'idle'
             and snapshot.get('task_status') in ('room_cleaning', 'segment_cleaning')
             and snapshot.get('task_type') == 'changing_mop'):
         return 'changing_mop'
@@ -238,6 +242,15 @@ def history_confirms_single(batch, snapshot, row, requested, failed, now):
             and observed is not None and row['timestamp'] <= observed.timestamp())
 
 
+def defer_mop_event(evidence):
+    """Do not use transitional segment lists as proof of a different command."""
+    changed = (evidence.get('review') != MOP_CHANGE_WAIT
+               or 'terminal_idle_at' in evidence)
+    evidence['review'] = MOP_CHANGE_WAIT
+    evidence.pop('terminal_idle_at', None)
+    return changed
+
+
 def record_start_event(batch, snapshot, data, at):
     """Use a post-command event as another exact start observation."""
     ev = batch.get('evidence') or {}
@@ -257,6 +270,9 @@ def record_start_event(batch, snapshot, data, at):
         return True
     requested = {job['segment'] for job in batch['jobs'].values()}
     active = segment_set(data.get('active_segments'))
+    if (active and active != requested and mop_change_phase(snapshot) is not None
+            and not data.get('skipped_segments') and not data.get('blocked_rooms')):
+        return defer_mop_event(ev)
     if active == requested:
         promote_delivery(batch, ev)
         ev['matched'] = True
@@ -293,6 +309,12 @@ def record_completion_event(batch, snapshot, data, at):
             or any(kind in status for kind in ('zone', 'spot', 'auto_clean', 'mapping', 'cruise'))):
         evidence.update(invalid=True, review='non_room_task')
         return True
+    # A station transition may carry a stale selection. Preserve explicit
+    # negative or conflicting terminal evidence and all correlation checks.
+    if (active and active != requested and mop_change_phase(snapshot) is not None
+            and skipped == set() and not data.get('blocked_rooms')
+            and not evidence.get('completed_event')):
+        return defer_mop_event(evidence)
     if active and not active <= requested:
         evidence.update(invalid=True, review='different_active_segments',
                         observed_segments=sorted(active))

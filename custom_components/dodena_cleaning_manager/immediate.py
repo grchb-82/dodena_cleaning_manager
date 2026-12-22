@@ -11,6 +11,11 @@ DOCK_SECONDS = 5
 MAX_GAP_SECONDS = 90
 RETRY_SECONDS = 60
 MAX_ATTEMPTS = 2
+PREPARATION_FAILURES = frozenset((
+    'invalid_policy', 'invalid_profile', 'invalid_segments',
+    'profile_preparation_failed', 'profile_not_confirmed', 'profile_timeout',
+    'mop_sequence_not_confirmed',
+))
 STATION_FLAGS = ('returning', 'returning_paused', 'washing', 'washing_paused', 'returning_to_wash',
                  'returning_to_wash_paused', 'returning_to_empty',
                  'returning_to_empty_paused', 'mapping', 'cruising')
@@ -39,9 +44,40 @@ def chosen_robot(manager, key):
     return (valid or choices)[0]['vacuum']
 
 
+def start_failure(state, key):
+    """A suspended priority intent retains its original request and reason."""
+    return requests(state).get(key, {}).get('start_failure')
+
+
+def suspend_failed(state, robot, error):
+    """Suspend only a known pre-dispatch failure for the exact pending intent."""
+    if (error.get('code') not in PREPARATION_FAILURES
+            or robot in state['active']):
+        return
+    failed_at = completion.aware_time(error.get('at'))
+    for key in error.get('rooms', ()):
+        intent = requests(state).get(key)
+        pending = state['rooms'].get(key, {}).get('pending')
+        if not intent or intent.get('robot') != robot or not pending:
+            continue
+        requested_at = completion.aware_time(intent.get('at'))
+        if requested_at is None or failed_at is None or failed_at < requested_at:
+            continue
+        intent['start_failure'] = {
+            'at': error['at'], 'code': error['code'],
+            'detail': str(error.get('detail', ''))[:240],
+            'pending_id': pending['id'],
+        }
+
+
 def intent_eligible(manager, state, key, item):
-    return (door_access.room_permits(manager, key)
-            and (item.get("source") != "tag" or model.room_enabled(state, key)))
+    if (start_failure(state, key) is not None
+            or not door_access.room_permits(manager, key)
+            or (item.get('source') == 'tag' and not model.room_enabled(state, key))):
+        return False
+    mapping = mapping_for(manager, key, item['robot'])
+    return (mapping is not None and manager.mapping_valid(mapping)
+            and not any(robot == item['robot'] for robot, _ in room_config.conflicts(manager.rooms)))
 
 
 def eligible_requests(manager, state):
@@ -67,6 +103,20 @@ def validate_state(state, rooms):
                 or completion.aware_time(intent.get('at')) is None
                 or not any(item['vacuum'] == intent.get('robot') for item in room_config.mappings(rooms[key]))):
             raise ValueError('Invalid persisted immediate request')
+        if 'start_failure' in intent:
+            failure = intent['start_failure']
+            pending = state['rooms'][key].get('pending')
+            if (not isinstance(failure, dict)
+                    or not isinstance(failure.get('code'), str)
+                    or failure.get('code') not in PREPARATION_FAILURES
+                    or completion.aware_time(failure.get('at')) is None
+                    or completion.aware_time(failure['at']) < completion.aware_time(intent['at'])
+                    or not isinstance(failure.get('detail'), str)
+                    or len(failure['detail']) > 240
+                    or not isinstance(pending, dict)
+                    or not isinstance(failure.get('pending_id'), str)
+                    or failure['pending_id'] != pending.get('id')):
+                raise ValueError('Invalid persisted priority start failure')
     for robot, item in interruptions(state).items():
         if (not isinstance(item, dict) or item.get('key') not in rooms
                 or not any(m['vacuum'] == robot for m in room_config.mappings(rooms[item['key']]))
@@ -227,10 +277,6 @@ async def advance(manager, now, only_robot=None):
                 or not intent_eligible(manager, manager.state, key, intent)):
             continue
         seen.add(robot)
-        mapping = mapping_for(manager, key, robot)
-        if (mapping is None or not manager.mapping_valid(mapping)
-                or any(item[0] == robot for item in room_config.conflicts(manager.rooms))):
-            continue
         batch = manager.state['active'].get(robot)
         if batch:
             # Previously confirmed delivery satisfies the exact priority request.

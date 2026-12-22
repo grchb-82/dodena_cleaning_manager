@@ -864,8 +864,12 @@ class Manager:
             if key not in intents:
                 intents[key] = {'at': utcnow(), 'robot': robot}
                 state['rooms'][key]['last_request'] = utcnow()
-            elif intents[key].get('source') == 'tag':
-                intents[key].pop('source')
+            else:
+                intents[key].pop('source', None)
+                # Only an explicit manual retry permits preparation of this
+                # suspended request again, not a scan or a monitor tick.
+                intents[key].pop('start_failure', None)
+                robot = intents[key]['robot']
             if state != self.state:
                 await self.commit(state)
             await immediate.advance(self, utcnow(), robot)
@@ -927,6 +931,7 @@ class Manager:
             if 'map_ids' in batch:
                 error['map_ids'] = list(batch['map_ids'])
         state.setdefault('start_errors', {})[robot] = error
+        immediate.suspend_failed(state, robot, error)
         _LOGGER.warning('Cleaning dispatch %s: %s (%s); rooms=%s', robot, code, detail, list(keys))
 
     async def prepare_profiles(self, robot, rooms, guard):
@@ -1077,9 +1082,12 @@ class Manager:
         # Report rooms that could not even reach batch planning, without
         # mutating or discarding their pending requests.
         blocked = deepcopy(self.state)
+        diagnostic_rooms = allowed if only_rooms is None else allowed & only_rooms
+        if not force:
+            diagnostic_rooms = diagnostic_rooms - set(immediate.requests(self.state))
         reasons = dispatch_diagnostics.blocked_requests(
             self.rooms, self.state, effective, (lambda robot: True) if drain else self.start_allowed, self.mapping_valid,
-            only_robot=only_robot, only_rooms=allowed if only_rooms is None else allowed & only_rooms)
+            only_robot=only_robot, only_rooms=diagnostic_rooms)
         for (robot, code, detail), keys in reasons.items():
             if not permitted(robot):
                 continue

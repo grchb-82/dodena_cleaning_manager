@@ -1,11 +1,11 @@
 /* Native Home Assistant panel for DODENA KATHARCH. No additional backend API. */
-import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.1-katharch';
-import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.1';
-import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.1';
+import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.2-katharch';
+import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.2';
+import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.2';
 
 const DOMAIN = 'dodena_cleaning_manager';
 const ASSETS = '/dodena_cleaning_manager';
-const REVISION = '0.2.1-katharch';
+const REVISION = '0.2.2-katharch';
 const SCHEMA = 'dodena_cleaning_plan_v1';
 const NAVIGATION = [
   ['overview', 'mdi:view-dashboard-outline'],
@@ -146,6 +146,8 @@ function rowStatus(row,t) {
   if(typeof row.activity==='string' && Object.hasOwn(t,row.activity)) return t[row.activity];
   if(row.paused===true) return t.paused;
   if(row.pending===true || row.immediate===true) {
+    if(row.immediate===true && row.queue_status==='priority_start_failed' &&
+      typeof row.queue_message==='string' && row.queue_message) return row.queue_message;
     if(BLOCKED.has(row.door_access)) return t[row.door_access];
     if(row.immediate===true) return t.immediate;
     return typeof row.queue_message==='string' && row.queue_message ? row.queue_message : t.pending;
@@ -154,7 +156,8 @@ function rowStatus(row,t) {
 }
 function statusClass(row) {
   if(row.activity==='cleaning') return 'running';
-  if(row.activity==='review' || ((row.pending===true || row.immediate===true) && BLOCKED.has(row.door_access))) return 'alarm';
+  if(row.activity==='review' || row.queue_status==='priority_start_failed' ||
+    ((row.pending===true || row.immediate===true) && BLOCKED.has(row.door_access))) return 'alarm';
   return '';
 }
 function dateLabel(value,hass,locale) {
@@ -169,7 +172,8 @@ function actionAvailable(row,action) {
   if(!row) return false;
   if(action==='cancel') return row.pending===true || row.immediate===true;
   if(action==='request') return !row.paused && !row.activity && !row.pending && !row.immediate;
-  if(action==='start') return !row.paused && !row.activity && !row.immediate;
+  if(action==='start') return !row.paused && !row.activity &&
+    (!row.immediate || row.queue_status==='priority_start_failed');
   return false;
 }
 
@@ -205,7 +209,7 @@ class KatharchPanel extends HTMLElement {
     const brand=add(header,'div','brand');
     const mark=add(brand,'div','wordmark');
     add(mark,'span','','DODENA'); add(mark,'strong','','KATHARCH');
-    add(brand,'div','version','v0.2.1');
+    add(brand,'div','version','v0.2.2');
     const layout=node('div','layout');
     this._nav=add(layout,'nav','nav');
     this._content=add(layout,'main','content');
@@ -316,6 +320,8 @@ class KatharchPanel extends HTMLElement {
       const reasons=row.blockers.filter(value=>typeof value==='string');
       if(reasons.length) add(info,'p','',reasons.join(' · '));
     }
+    if(row.queue_status==='priority_start_failed' && typeof row.last_start_issue?.message==='string')
+      add(info,'p','',row.last_start_issue.message);
     add(line,'span','pill '+statusClass(row),rowStatus(row,this.text));
   }
 
@@ -371,6 +377,8 @@ class KatharchPanel extends HTMLElement {
       ]) {add(facts,'dt','',label);add(facts,'dd','',value);}
       const reasons=Array.isArray(row.blockers)?row.blockers.filter(v=>typeof v==='string'):[];
       if(reasons.length) add(card,'p','muted',reasons.join(' · '));
+      if(row.queue_status==='priority_start_failed' && typeof row.last_start_issue?.message==='string')
+        add(card,'p','muted',row.last_start_issue.message);
       if(this.admin && source.trusted) {
         const actions=add(card,'div','actions');
         for(const action of ['request','start','cancel']) {
