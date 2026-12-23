@@ -1,6 +1,6 @@
 # DODENA KATHARCH
 
-Version **0.2.2 – Fehlerkorrekturen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
+Version **0.2.3 – Fehlerkorrekturen**. Eigenständige Auftragsverwaltung für Home Assistant. Keine Cloud-Zugangsdaten und keine YAML-Helfer nötig.
 
 ## KATHARCH in der Home-Assistant-Seitenleiste
 
@@ -15,7 +15,7 @@ Nach Installation und Neustart von Home Assistant erscheint **DODENA KATHARCH** 
 
 Das Panel verwendet die Daten des vorhandenen Reinigungsplanungssensors. Die Auftragsverwaltung und alle Sicherheitsfreigaben bleiben serverseitig. Auch eine über das Panel vorgemerkte Sofortreinigung startet nicht, solange ein erforderlicher Türkontakt keine offene Tür bestätigt. Wird der Planungssensor umbenannt, kann das Panel eine eindeutig erkannte Planung lesend anzeigen; für Aktionen die Integration neu laden.
 
-### Aktualisierung auf KATHARCH 0.2.2
+### Aktualisierung auf KATHARCH 0.2.3
 
 Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließen. Die Integration nicht löschen: Die technische Domain `dodena_cleaning_manager`, Konfigurations- und Entitätsidentitäten sowie gespeicherte Aufträge bleiben erhalten. Nach dem Neustart den Browser neu laden und gegebenenfalls den Eintrag in der personalisierten HA-Seitenleiste einblenden.
 
@@ -23,8 +23,8 @@ Vor dem Update ein Backup erstellen und laufende Aufträge möglichst abschließ
 
 Die integrierte Karte `custom:dodena-cleaning-card` zeigt alle konfigurierten Räume auf einer gemeinsamen Zeitachse. Der zentrale Sensor **Reinigungsplanung** liefert die Daten unabhängig von der Sprache und den Entitäts-IDs einzelner Räume. Die Karte liest ausschließlich vorhandene HA-Zustände und sendet keine Reinigungsbefehle.
 
-1. Version 0.2.2 installieren und Home Assistant neu starten.
-2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.2-katharch`, Typ: **JavaScript-Modul**.
+1. Version 0.2.3 installieren und Home Assistant neu starten.
+2. In **Einstellungen → Dashboards → Menü (⋮) → Ressourcen** eine Ressource hinzufügen (bei Bedarf den erweiterten Modus im Benutzerprofil aktivieren). URL: `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.3-katharch`, Typ: **JavaScript-Modul**.
 3. Das Dashboard bearbeiten und eine manuelle Karte mit folgendem YAML hinzufügen:
 
 ```yaml
@@ -111,7 +111,7 @@ Für `side_brush`, `filter` und `dust_bag` entsprechend eigene Artikel zuordnen.
 ## Priorisierte Einzelraumreinigung und Moppgruppen
 
 - **Raum jetzt reinigen** gilt auch bei deaktiviertem automatischem Sammelversand. Der Auftrag bleibt über Neustarts erhalten und wird außerhalb regulärer Prüftermine weiterverarbeitet. Wiederholte Tastendrücke erzeugen keine parallelen Aufträge. Der Binärsensor „Sofortreinigung vorgemerkt“ und die Wartelistenattribute `immediate_rooms` und `immediate_count` zeigen die Anforderung.
-- Scheitert die Vorbereitung eines Sofortauftrags nachweislich vor dem eigentlichen Reinigungsbefehl (z. B. bei fehlender Dreame-Raumentität), bleibt der Auftrag mit **Sofortauftrag: Startfehler** und der Ursache vorgemerkt. Er beansprucht den Roboter nicht weiter. Nach Korrektur der Einstellungen den Auftrag über **Jetzt reinigen** erneut starten oder über **Auftrag stornieren** löschen. Wiederholte NFC-Scans lösen keinen erneuten Vorbereitungsversuch aus. Einen bereits gespeicherten inkompatiblen Einmalauftrag zuerst stornieren und mit korrigiertem Profil neu anlegen. Ein unklarer Befehlsversand bleibt dagegen reserviert.
+- Scheitert die Vorbereitung eines Sofortauftrags nachweislich vor dem eigentlichen Reinigungsbefehl (z. B. bei fehlender Dreame-Raumentität), bleibt der Auftrag mit **Sofortauftrag: Startfehler** und der Ursache vorgemerkt. Er beansprucht den Roboter nicht weiter. Nach Korrektur der Einstellungen den Auftrag über **Jetzt reinigen** oder einen erneuten Scan des priorisierten NFC-Tags freigeben. Der ursprüngliche Auftrag, seine Warteposition und sein Profil bleiben erhalten. Mehrfachscans eines bereits freigegebenen Auftrags werden zusammengefasst. Ist die Vorbereitung weiterhin nicht möglich, bleibt der Auftrag erneut mit Startfehler vorgemerkt; automatische Prüfungen lösen keine weiteren Vorbereitungsversuche aus. Über **Auftrag stornieren** lässt sich der Auftrag löschen. Einen bereits gespeicherten inkompatiblen Einmalauftrag zuerst stornieren und mit korrigiertem Profil neu anlegen. Ein unklarer Befehlsversand bleibt dagegen reserviert.
 - Eine laufende DODENA- oder extern gestartete Reinigung wird nicht unterbrochen. Der priorisierte Auftrag wartet auf ihren Abschluss sowie die sichere Roboterbereitschaft und die Türfreigabe. Freigegebene priorisierte Aufträge werden je Roboter in Anforderungsreihenfolge bearbeitet.
 - Unter **Konfigurieren → Räume verwalten** bei den Raumeinstellungen „Raum als Toilette kennzeichnen“ aktivieren. Bei aktiviertem automatischem Dreame-Moppwechsel bleibt jede Moppart in einem eigenen Auftrag. Toiletten werden innerhalb ihres Auftrags zuletzt eingeplant. Die Moppart wird aus der Dreame-Zuordnung für den Raum auf der aktiven Karte gelesen.
 - Bei Bedarf wird die vollständige Dreame-Kartenreihenfolge vor dem Start gespeichert, geschrieben und verifiziert. Nach dem Auftrag wird die ursprüngliche Reihenfolge auf derselben Karte wiederhergestellt, sofern keine abweichende externe Änderung erkennbar ist. Fehlende Zuordnungen oder eine nicht bestätigte Reihenfolge verhindern den Sammelstart. Eine ausstehende Wiederherstellung kann den Roboter bis zur erneuten Auswahl der ursprünglichen Karte blockieren. DODENA erzwingt keine zusätzliche Moppwäsche; tatsächliche Wäsche und physische Reihenfolge hängen von Dreame ab.

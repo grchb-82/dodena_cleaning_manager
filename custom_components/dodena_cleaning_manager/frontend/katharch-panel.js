@@ -1,11 +1,11 @@
 /* Native Home Assistant panel for DODENA KATHARCH. No additional backend API. */
-import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.2-katharch';
-import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.2';
-import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.2';
+import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.3-katharch';
+import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.3';
+import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.3';
 
 const DOMAIN = 'dodena_cleaning_manager';
 const ASSETS = '/dodena_cleaning_manager';
-const REVISION = '0.2.2-katharch';
+const REVISION = '0.2.3-katharch';
 const SCHEMA = 'dodena_cleaning_plan_v1';
 const NAVIGATION = [
   ['overview', 'mdi:view-dashboard-outline'],
@@ -209,7 +209,7 @@ class KatharchPanel extends HTMLElement {
     const brand=add(header,'div','brand');
     const mark=add(brand,'div','wordmark');
     add(mark,'span','','DODENA'); add(mark,'strong','','KATHARCH');
-    add(brand,'div','version','v0.2.2');
+    add(brand,'div','version','v0.2.3');
     const layout=node('div','layout');
     this._nav=add(layout,'nav','nav');
     this._content=add(layout,'main','content');

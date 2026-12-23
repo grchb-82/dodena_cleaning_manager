@@ -49,6 +49,29 @@ def start_failure(state, key):
     return requests(state).get(key, {}).get('start_failure')
 
 
+def retry_from_tag(state, key, scanned_at):
+    """Rearm the exact failed, unsent request for a fresh priority scan.
+
+    Keep the original FIFO position and job, including any one-time profile.
+    A scan fired before the failure (even if handled later) is not a retry.
+    The normal dispatcher must recheck all guards and prepare the profile.
+    """
+    failure = start_failure(state, key)
+    if failure is None or model.in_flight(state, key) or not model.room_enabled(state, key):
+        return False
+    pending = state['rooms'][key]['pending']
+    scanned = completion.aware_time(scanned_at)
+    failed = completion.aware_time(failure['at'])
+    if (not pending or pending['id'] != failure['pending_id']
+            or scanned is None or failed is None or scanned <= failed):
+        return False
+    intent = requests(state)[key]
+    del intent['start_failure']
+    intent['source'] = 'tag'
+    state['rooms'][key]['last_request'] = scanned_at
+    return True
+
+
 def suspend_failed(state, robot, error):
     """Suspend only a known pre-dispatch failure for the exact pending intent."""
     if (error.get('code') not in PREPARATION_FAILURES

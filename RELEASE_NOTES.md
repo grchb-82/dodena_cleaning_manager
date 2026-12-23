@@ -1,15 +1,13 @@
-# DODENA KATHARCH v0.2.2
+# DODENA KATHARCH v0.2.3
 
 ## Fixes
 
-- Correctly recognize a Dreame mop change when Home Assistant reports an idle vacuum while the previous cleaning mode is still present. Transient conflicting segment events no longer invalidate an otherwise verifiable cleaning run.
-- Suspend priority requests when preparation fails before a cleaning command is sent. The original request and profile remain queued, but the robot can process other eligible rooms.
-- Display the priority start failure in the room and overview pages. Select **Clean now** to explicitly retry after correcting the cause, or **Cancel request** to discard the queued request.
-- Prevent a priority request with an invalid floor assignment from reserving the robot.
-- Do not offer unsupported room profile values when the required Dreame registry entity is known to be absent on the verified active map.
+- A fresh scan of a room's priority NFC tag can retry a suspended priority request after a pre-dispatch failure. The original job, its queue position and its cleaning profile are retained.
+- Repeated scans of an already queued request do not create extra cleaning jobs. Events fired before the recorded failure cannot rearm it.
+- Retried requests wait for ongoing cleaning to finish and for safe robot readiness, the assigned map and open configured doors. Required room settings are checked again before the cleaning command. If preparation fails again, the request is suspended without reserving the robot or repeatedly attempting to start.
 
-## Installation
+## Upgrade
 
-Back up Home Assistant and let any ongoing cleaning finish before applying the update. Restart Home Assistant and reload the browser. If using the manually registered Lovelace card, update its module URL to `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.2-katharch`.
+Back up Home Assistant and let ongoing cleaning finish before applying the update. Restart Home Assistant and reload the browser. If using the manually registered Lovelace card, update its module URL to `/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.3-katharch`.
 
-Cancel any previously queued incompatible one-time profile and recreate the request with supported settings. Existing unverified historical results are not automatically rewritten.
+Correct the cause of an existing priority start failure, then scan the priority tag or select **Clean now**. For an unsupported Dreame room property, select a supported room setting or inherit the Dreame setting as appropriate. Cancel an incompatible queued one-time profile and recreate it with supported values.

@@ -182,12 +182,16 @@ class Manager:
                     or not room_config.mappings(self.rooms[key])):
                 return
             state = deepcopy(self.state)
-            pending = state['rooms'][key]['pending']
-            if pending is None:
-                model.request(state, key, utcnow())
-            if priority and key not in immediate.requests(state):
-                state.setdefault('immediate_requests', {})[key] = {
-                    'at': utcnow(), 'robot': immediate.chosen_robot(self, key), 'source': 'tag'}
+            if priority and immediate.start_failure(state, key) is not None:
+                fired = getattr(event, 'time_fired', None)
+                if isinstance(fired, datetime):
+                    immediate.retry_from_tag(state, key, fired.isoformat())
+            else:
+                if state['rooms'][key]['pending'] is None:
+                    model.request(state, key, utcnow())
+                if priority and key not in immediate.requests(state):
+                    state.setdefault('immediate_requests', {})[key] = {
+                        'at': utcnow(), 'robot': immediate.chosen_robot(self, key), 'source': 'tag'}
             if state != self.state:
                 await self.commit(state)
 
@@ -866,8 +870,8 @@ class Manager:
                 state['rooms'][key]['last_request'] = utcnow()
             else:
                 intents[key].pop('source', None)
-                # Only an explicit manual retry permits preparation of this
-                # suspended request again, not a scan or a monitor tick.
+                # An explicit manual retry (like a fresh priority scan)
+                # rearms the suspended request. Monitor ticks cannot do this.
                 intents[key].pop('start_failure', None)
                 robot = intents[key]['robot']
             if state != self.state:

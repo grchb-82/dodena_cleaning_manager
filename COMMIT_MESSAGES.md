@@ -1,10 +1,9 @@
 # Commit title
 
-Fix mop-change completion correlation and stalled priority cleaning
+Fix NFC retries for suspended priority cleaning requests
 
 # Commit notes
 
-- Defer transient segment conflicts during a confirmed Dreame mop change while preserving strict completion correlation.
-- Suspend priority requests after confirmed pre-dispatch failures, retain their queued profiles and expose the cause without reserving the robot.
-- Allow explicit retries or cancellation of suspended requests and prevent invalid map assignments from blocking eligible rooms.
-- Restrict room profile choices when the required Dreame registry entity is missing.
+- Rearm failed, unsent priority requests on a fresh priority NFC scan while retaining the original queue position and cleaning profile.
+- Deduplicate scans of an already queued request and reject scans issued before the recorded start failure.
+- Recheck robot readiness, door access and cleaning profile before dispatch; suspend the request again if preparation fails.
