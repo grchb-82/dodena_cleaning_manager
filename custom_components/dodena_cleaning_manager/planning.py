@@ -1,11 +1,10 @@
 """Read-only, language-independent timeline data for the Lovelace card."""
 from . import robot_health
 from .room_config import mappings
-from datetime import timedelta
 from . import due_forecast, model, room_learning, map_learning, resource_config as rc, detergents
 from .completion import MOP_CHANGE_WAIT, informational_wait, segment_set, mop_change_phase, recharging, aware_time
 from .queue_overview import QueueOverview, next_check, review_required
-from . import door_access, map_sources
+from . import door_access, map_sources, usage
 from .diagnostic_messages import describe
 
 SCHEMA = 'dodena_cleaning_plan_v1'
@@ -96,14 +95,12 @@ def snapshot(manager, now):
         room = state['rooms'][key]
         f = due_forecast.forecast(manager, key, now)
         tasks, due = due_forecast.dates(room, config)
-        # The interval may be anchored to a cancellation or a separate task.
-        # Do not present a cancellation or a different task as a cleaning event.
-        intervals = model.separate_intervals(config)
+        # Usage may shorten the interval, but cannot move its cleaning anchor.
         anchor = None
         if due is not None:
             task = next(task for task, date in tasks.items() if date == due)
-            hours = room['interval'] if task == 'general' else intervals[task]
-            anchor = due - timedelta(hours=hours)
+            anchor = model.room_timestamp(room.get('last_success' if task == 'general' else 'last_' + task))
+        deadlines = due_forecast.maximum_dates(room, config)
         pending = overview.pending(key, config, room, room['pending']) if room.get('pending') else {}
         current = active_details.get(key, {})
         last = room.get('last_result') or {}
@@ -120,6 +117,8 @@ def snapshot(manager, now):
                      'last_vacuum': iso(model.room_timestamp(room.get('last_vacuum'))),
                      'last_mop': iso(model.room_timestamp(room.get('last_mop'))),
                      'interval_start': iso(anchor), 'due': iso(due),
+                     'usage': usage.summarize(room, config, tasks),
+                     'maximum_due': iso(min(deadlines.values())) if deadlines and all(v is not None for v in deadlines.values()) else None,
                      'earliest_start': None if key in overview.manual or key in state.get('immediate_requests', {}) else iso(f['earliest_start']),
                      'vacuum_due': iso(f['vacuum_due']), 'mop_due': iso(f['mop_due']),
                      'interval_enabled': bool(tasks), 'due_unknown': f['immediately_due_unknown'],

@@ -1,15 +1,14 @@
 """Read-only interval dates, distinct from dispatch eligibility."""
 from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from . import model, room_config, optimizer
+from . import model, room_config, optimizer, usage
 from .queue_overview import earliest_slot
 
 
 def interval_date(hours, success, cancelled):
     if not hours:
         return None
-    anchor = max((x for stamp in (success, cancelled)
-                  if (x := model.room_timestamp(stamp)) is not None), default=None)
+    anchor = model.room_timestamp(success)
     if anchor is None:
         return None  # Immediately due, but no invented historical timestamp.
     try:
@@ -18,13 +17,22 @@ def interval_date(hours, success, cancelled):
         return None
 
 
-def dates(room, config):
+def maximum_dates(room, config):
     separate = model.separate_intervals(config)
     if any(separate.values()):
         tasks = {task: interval_date(hours, room.get('last_' + task), room.get('last_cancel'))
                  for task, hours in separate.items() if hours}
     else:
         tasks = {'general': interval_date(room.get('interval', 0), room.get('last_success'), room.get('last_cancel'))} if room.get('interval') else {}
+    return tasks
+
+
+def dates(room, config):
+    tasks = maximum_dates(room, config)
+    for task, deadline in tasks.items():
+        reached = usage.due_time(room, config, task)
+        if deadline is not None and reached is not None:
+            tasks[task] = min(deadline, reached)
     overall = min(tasks.values()) if tasks and all(v is not None for v in tasks.values()) else None
     return tasks, overall
 

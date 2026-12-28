@@ -3,6 +3,7 @@ const SCHEMA = 'dodena_cleaning_plan_v1';
 const HOUR = 3600000;
 const TEXT = {
   de: {
+    usage: 'Nutzung', maximum: 'Maximal fällig', usageUnavailable: 'Nutzungssensoren nicht verfügbar', usagePartial: 'Nutzungssensoren teilweise verfügbar', usageSuspended: 'Nutzungserfassung pausiert',
     title: 'Reinigungsplanung', normal: 'Normal', due: 'Fällig', overdue: 'Überfällig',
     waiting: 'Wartet', active: 'Im Sammelauftrag', cleaning: 'Wird gerade gereinigt', reported_complete: 'Raumabschluss gemeldet', reported_skipped: 'Überspringen gemeldet', station: 'Stationsaktivität',
     interrupting: 'Wiederherstellung', review: 'Prüfung nötig', immediate: 'Sofort', manualDrain: 'Manuell vorgemerkt', paused: 'Pausiert',
@@ -32,6 +33,7 @@ const TEXT = {
     hours: 'h', noDate: '–', earlier: 'Vor dem sichtbaren Zeitraum', later: 'Nach dem sichtbaren Zeitraum',
   },
   en: {
+    usage: 'Usage', maximum: 'Maximum due date', usageUnavailable: 'Usage sensors unavailable', usagePartial: 'Some usage sensors unavailable', usageSuspended: 'Usage tracking paused',
     title: 'Cleaning plan', normal: 'Normal', due: 'Due', overdue: 'Overdue',
     waiting: 'Waiting', active: 'In active batch', cleaning: 'Cleaning now', reported_complete: 'Room completion reported', reported_skipped: 'Room skip reported', station: 'Station activity',
     interrupting: 'Recovery', review: 'Review required', immediate: 'Priority', manualDrain: 'Manual queue', paused: 'Paused',
@@ -274,6 +276,13 @@ class DodenaCleaningCard extends HTMLElement {
       const t=timing(row,now), last=time(row.last_cleaning), anchor=time(row.interval_start), earliest=time(row.earliest_start);
       const statuses=[text[t.kind]];
       if(t.kind==='overdue') statuses[0]=`${text.overdue} +${t.overdue.toLocaleString(locale,{maximumFractionDigits:1,minimumFractionDigits:1})} ${text.hours}`;
+      const usage=row.usage;
+      if(usage && typeof usage==='object') {
+        const progress=Object.values(usage.accounts || {}).map(value=>value?.percent).filter(Number.isFinite);
+        if(progress.length) statuses.push(`${text.usage}: ${Math.max(...progress).toLocaleString(locale)} %`);
+        const usageStatus={unavailable:text.usageUnavailable,partial:text.usagePartial,suspended:text.usageSuspended};
+        if(usageStatus[usage.status]) statuses.push(usageStatus[usage.status]);
+      }
       if(row.paused) statuses.push(text.paused);
       if(row.pending) statuses.push(text.waiting);
       if(row.immediate) statuses.push(text.immediate);
@@ -330,6 +339,14 @@ class DodenaCleaningCard extends HTMLElement {
         const details=add(grid,'div','details');
         for(const [label,value] of [['earliest',earliest],['anchor',anchor],['vacuum',time(row.vacuum_due)],['mop',time(row.mop_due)]]) {
           add(details,'span','',`${text[label]}: ${fmt(value)}`);
+        }
+        if(usage && typeof usage==='object') {
+          add(details,'span','',`${text.maximum}: ${fmt(time(row.maximum_due))}`);
+          for(const [task,data] of Object.entries(usage.accounts || {})) {
+            if(!['general','vacuum','mop'].includes(task) || !Number.isFinite(data?.percent)) continue;
+            const label=task==='general'?text.usage:`${text.usage} · ${text[task]}`;
+            add(details,'span','',`${label}: ${data.sessions}/${usage.session_limit} · ${data.radar_minutes}/${usage.radar_minute_limit} ${text.minutes}`);
+          }
         }
         if(access && !accessInBlockers) add(details,'span','',access);
         if(blockers.length) add(details,'span','',`${text.startBlock}: ${blockers.join(' · ')}`);

@@ -24,7 +24,8 @@
           "import_area": "HA-Bereich übernehmen",
           "room_timing_select": "Raumzeitfenster und Wiederholungen",
           "resource_robot": "Ressourcen und Wartung je Roboter",
-          "room_door_select": "Türfreigabe je Raum"
+          "room_door_select": "Türfreigabe je Raum",
+          "room_usage_select": "Nutzungsabhängige Reinigung je Raum"
         }
       },
       "edit": {
@@ -308,6 +309,23 @@
         "data_description": {
           "door_sensors": "Nur Kontakte auswählen, bei denen on = offen und off = geschlossen gilt. Derselbe Kontakt kann mehreren Räumen zugeordnet werden."
         }
+      },
+      "room_usage_select": {
+        "title": "Raum auswählen",
+        "data": {
+          "room": "Raum"
+        }
+      },
+      "room_usage": {
+        "title": "Nutzungsabhängige Reinigung je Raum",
+        "description": "Bei Erreichen einer Nutzungsschwelle wird der Raum früher fällig. Ohne geeignete Sensoren gilt das zeitliche Maximalintervall. Getrennte Saug-/Wischintervalle werden unter Raum bearbeiten eingestellt.",
+        "data": {
+          "pir_sensors": "PIR-Bewegungsmelder",
+          "radar_sensors": "Radar-/Präsenzsensoren",
+          "usage_sessions": "Nutzungsphasen bis Fälligkeit",
+          "usage_radar_minutes": "Radaranwesenheit bis Fälligkeit (Min.)",
+          "interval_hours": "Maximalintervall (h, 0 = aus)"
+        }
       }
     },
     "error": {
@@ -328,7 +346,8 @@
       "interval_conflict": "Intervall wurde zwischenzeitlich geändert. Prüfe den aktuellen Wert und versuche es erneut.",
       "invalid_room_timing": "Ungültiger Zeitplan oder Wiederholungswert. Zeitformat HH:MM; Beginn und Ende müssen verschieden sein.",
       "invalid_resource_settings": "Ungültige Ressourcenwerte oder doppelte NFC-Tag-ID.",
-      "invalid_door_sensors": "Bitte eindeutige binäre Sensoren auswählen."
+      "invalid_door_sensors": "Bitte eindeutige binäre Sensoren auswählen.",
+      "invalid_usage": "Ungültige Sensorzuordnung oder Nutzungsschwelle. Nur Bewegungs- oder Präsenz-Binärsensoren auswählen; keine doppelten Zuordnungen im Raum."
     },
     "abort": {
       "primary_required": "Zuerst Hauptroboter zuweisen.",

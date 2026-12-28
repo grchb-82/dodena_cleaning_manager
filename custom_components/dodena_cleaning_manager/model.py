@@ -2,6 +2,7 @@
 from datetime import datetime
 from copy import deepcopy
 from uuid import uuid4
+from . import usage
 
 
 def new_state():
@@ -111,9 +112,8 @@ def room_timestamp(value):
 def interval_due(hours, success, cancelled, now):
     if not hours:
         return False
-    # Compare instants, not ISO strings (different UTC offsets can reverse order).
-    anchor = max((parsed for value in (success, cancelled)
-                  if (parsed := room_timestamp(value)) is not None), default=None)
+    # Cancellation removes a request, not the physical cleaning requirement.
+    anchor = room_timestamp(success)
     return anchor is None or (datetime.fromisoformat(now) - anchor).total_seconds() >= hours * 3600
 
 
@@ -122,7 +122,13 @@ def due_tasks(state, key, now, config):
         return ()
     room = state['rooms'][key]
     return tuple(task for task, hours in separate_intervals(config).items()
-                 if interval_due(hours, room.get(f'last_{task}'), room['last_cancel'], now))
+                 if hours and (interval_due(hours, room.get(f'last_{task}'), room['last_cancel'], now)
+                               or usage_due(room, config, task, now)))
+
+
+def usage_due(room, config, task, now):
+    reached = usage.due_time(room, config, task) if config is not None else None
+    return reached is not None and reached <= datetime.fromisoformat(now)
 
 
 def due(state, key, now, config=None):
@@ -131,7 +137,8 @@ def due(state, key, now, config=None):
         return False
     if config is not None and any(separate_intervals(config).values()):
         return bool(due_tasks(state, key, now, config))
-    return interval_due(room['interval'], room['last_success'], room['last_cancel'], now)
+    return bool(room['interval'] and (interval_due(room['interval'], room['last_success'], room['last_cancel'], now)
+                                      or usage_due(room, config, 'general', now)))
 
 
 def collect_due(state, rooms, now):
@@ -145,7 +152,7 @@ def collect_due(state, rooms, now):
             tasks = due_tasks(state, key, now, config)
             if tasks:
                 request(state, key, now, tasks=tasks)
-        elif due(state, key, now):
+        elif due(state, key, now, config):
             request(state, key, now)
 
 
@@ -216,8 +223,10 @@ def resolve(state, robot, batch_id, successful, now, *, outcomes=None, partial=F
         stamp = outcomes[key]['at'] if outcomes is not None else now
         if key in successful:
             room['last_success'] = stamp
-            for task in MODE_TASKS.get(job.get('executed_mode'), ()):
+            tasks = MODE_TASKS.get(job.get('executed_mode'), ())
+            for task in tasks:
                 room[f'last_{task}'] = stamp
+            usage.reset(room, tasks)
         elif room['pending'] is None:
             room['pending'] = {k: v for k, v in job.items() if k not in ('segment', 'executed_mode')}
         else:

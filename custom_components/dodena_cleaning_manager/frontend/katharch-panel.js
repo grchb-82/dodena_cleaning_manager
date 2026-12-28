@@ -1,11 +1,11 @@
 /* Native Home Assistant panel for DODENA KATHARCH. No additional backend API. */
-import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.2.3-katharch';
-import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.2.3';
-import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.2.3';
+import '/dodena_cleaning_manager/dodena-cleaning-card.js?v=0.3.0-katharch';
+import {mapChoices,renderMap} from '/dodena_cleaning_manager/katharch-map.js?v=0.3.0';
+import {accessDraft,renderAccess} from '/dodena_cleaning_manager/katharch-access.js?v=0.3.0';
 
 const DOMAIN = 'dodena_cleaning_manager';
 const ASSETS = '/dodena_cleaning_manager';
-const REVISION = '0.2.3-katharch';
+const REVISION = '0.3.0-katharch';
 const SCHEMA = 'dodena_cleaning_plan_v1';
 const NAVIGATION = [
   ['overview', 'mdi:view-dashboard-outline'],
@@ -54,7 +54,9 @@ const TEXT = {
     noMapImage:'Kartenbild nicht verfügbar.', noMapMatch:'Keine eindeutige Raumzuordnung zu dieser Karte.',
     liveMapHint:'Roboterposition und Fahrspur stammen aus der Dreame-Kamera. Statusmarker nur bei eindeutig kalibrierten Räumen.',
     savedMapHint:'Gespeicherte Etagenkarte. Keine Live-Position auf dieser Karte.',
-    configure:'Integration konfigurieren', configHint:'Raumzuordnung, Intervalle, Reinigungsprofile, Sammeloptimierung und Wartungsparameter werden im nativen Integrationsdialog verwaltet. Türkontakte und NFC-Tags lassen sich unter Räume bearbeiten.',
+    usage:'Nutzung', maximum:'Maximal fällig', general:'Gesamt', vacuum:'Saugen', mop:'Wischen',
+    usageAvailable:'Erfassung aktiv', usagePartial:'Sensoren teilweise verfügbar', usageUnavailable:'Sensoren nicht nutzbar – Maximalintervall', usageSuspended:'Erfassung während Roboterbetrieb pausiert',
+    configure:'Integration konfigurieren', configHint:'Raumzuordnung, Intervalle, Nutzungssensoren, Reinigungsprofile, Sammeloptimierung und Wartungsparameter werden im nativen Integrationsdialog verwaltet. Türkontakte und NFC-Tags lassen sich unter Räume bearbeiten.',
   },
   en: {
     overview:'Overview', rooms:'Rooms', map:'Map', planning:'Cleaning plan', maintenance:'Maintenance',
@@ -94,7 +96,9 @@ const TEXT = {
     noMapImage:'Map image unavailable.', noMapMatch:'No verified room assignment for this map.',
     liveMapHint:'Robot position and path come from the Dreame camera. Status markers require verified room calibration.',
     savedMapHint:'Saved floor map. It does not show a live robot position.',
-    configure:'Configure integration', configHint:'Room mapping, intervals, cleaning profiles, batch optimization and maintenance settings are managed in the native integration options. Edit door contacts and NFC tags under Rooms.',
+    usage:'Usage', maximum:'Maximum due date', general:'Overall', vacuum:'Vacuum', mop:'Mop',
+    usageAvailable:'Tracking active', usagePartial:'Some sensors unavailable', usageUnavailable:'Sensors unavailable – maximum interval', usageSuspended:'Tracking paused during robot operation',
+    configure:'Configure integration', configHint:'Room mapping, intervals, usage sensors, cleaning profiles, batch optimization and maintenance settings are managed in the native integration options. Edit door contacts and NFC tags under Rooms.',
   },
 };
 const BLOCKED = new Set(['door_closed','door_sensor_unavailable']);
@@ -209,7 +213,7 @@ class KatharchPanel extends HTMLElement {
     const brand=add(header,'div','brand');
     const mark=add(brand,'div','wordmark');
     add(mark,'span','','DODENA'); add(mark,'strong','','KATHARCH');
-    add(brand,'div','version','v0.2.3');
+    add(brand,'div','version','v0.3.0');
     const layout=node('div','layout');
     this._nav=add(layout,'nav','nav');
     this._content=add(layout,'main','content');
@@ -375,6 +379,18 @@ class KatharchPanel extends HTMLElement {
         [t.earliest,dateLabel(row.earliest_start,this._hass,language(this._hass))],
         [t.door,Object.hasOwn(t,row.door_access)?t[row.door_access]:t.unknown],
       ]) {add(facts,'dt','',label);add(facts,'dd','',value);}
+      if(row.usage && typeof row.usage==='object') {
+        const usage=row.usage;
+        const status={available:t.usageAvailable,partial:t.usagePartial,unavailable:t.usageUnavailable,suspended:t.usageSuspended};
+        add(facts,'dt','',t.maximum);
+        add(facts,'dd','',dateLabel(row.maximum_due,this._hass,language(this._hass)));
+        for(const [task,data] of Object.entries(usage.accounts || {})) {
+          if(!['general','vacuum','mop'].includes(task) || !Number.isFinite(data?.percent)) continue;
+          add(facts,'dt','',t.usage+' · '+t[task]);
+          add(facts,'dd','',data.percent.toLocaleString(language(this._hass))+' %');
+        }
+        add(card,'p','muted',status[usage.status] || t.unknown);
+      }
       const reasons=Array.isArray(row.blockers)?row.blockers.filter(v=>typeof v==='string'):[];
       if(reasons.length) add(card,'p','muted',reasons.join(' · '));
       if(row.queue_status==='priority_start_failed' && typeof row.last_start_issue?.message==='string')

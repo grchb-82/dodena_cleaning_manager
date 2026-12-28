@@ -24,7 +24,8 @@
           "import_area": "Import HA area",
           "room_timing_select": "Room windows and retries",
           "resource_robot": "Resources and maintenance per robot",
-          "room_door_select": "Door access per room"
+          "room_door_select": "Door access per room",
+          "room_usage_select": "Usage-based cleaning per room"
         }
       },
       "edit": {
@@ -308,6 +309,23 @@
         "data_description": {
           "door_sensors": "Select contacts whose on state means open and off means closed. A contact can be shared by multiple rooms."
         }
+      },
+      "room_usage_select": {
+        "title": "Select room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "room_usage": {
+        "title": "Usage-based cleaning per room",
+        "description": "Reaching either usage threshold makes the room due earlier. Without usable sensors, the maximum time interval applies. Configure separate vacuum/mop intervals under Edit room.",
+        "data": {
+          "pir_sensors": "PIR motion sensors",
+          "radar_sensors": "Radar / presence sensors",
+          "usage_sessions": "Usage phases until due",
+          "usage_radar_minutes": "Radar occupancy until due (min)",
+          "interval_hours": "Maximum interval (h, 0 = off)"
+        }
       }
     },
     "error": {
@@ -328,7 +346,8 @@
       "interval_conflict": "Interval changed while editing. Review the current value and retry.",
       "invalid_room_timing": "Invalid schedule or retry value. Use HH:MM; start and end must differ.",
       "invalid_resource_settings": "Invalid resource values or duplicate NFC tag ID.",
-      "invalid_door_sensors": "Select unique binary sensors."
+      "invalid_door_sensors": "Select unique binary sensors.",
+      "invalid_usage": "Invalid sensor assignment or usage threshold. Select motion or presence binary sensors without duplicate assignments within the room."
     },
     "abort": {
       "primary_required": "Assign a primary robot first.",

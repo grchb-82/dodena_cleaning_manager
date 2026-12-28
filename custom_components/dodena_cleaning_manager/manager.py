@@ -11,12 +11,13 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from . import model, optimizer, room_config, capabilities, completion, profiles, windows, dispatch_diagnostics, room_timing, room_results, batch_recovery, immediate, mop_sequence
-from . import mop_batches, dispatch_recovery, manual_queue, door_access, room_tags
+from . import mop_batches, dispatch_recovery, manual_queue, door_access, room_tags, usage
 from .const import DOMAIN, NAME, DISPATCH_MINUTES
 from .planning import STATION_WAIT
 from . import room_learning
 from .external_learning import ExternalLearning
 from .resource_runtime import ResourceRuntime
+from .usage_runtime import UsageRuntime
 from .diagnostic_messages import describe
 from .adapters.dreame import DreameAdapter
 from .adapters.room_profiles import RoomProfiles, ProfileError, RoomSettingError
@@ -47,6 +48,7 @@ class Manager:
         self.closing = False
         self.configuration_pending = False
         self.resources = ResourceRuntime(self)
+        self.usage = UsageRuntime(self)
         self.external_learning = ExternalLearning()
         self._continuations = set()
 
@@ -94,6 +96,10 @@ class Manager:
                 mop_sequence.toilet(room)
                 model.separate_intervals(room)
                 profiles.profile(room)
+                try:
+                    usage.validate(room)
+                except ValueError:
+                    _LOGGER.warning('Invalid usage settings for %s; using maximum interval', key)
         except ValueError as exc:
             raise HomeAssistantError("Invalid configured cleaning settings") from exc
         valid_robots = set(self.assigned_robots()) | {'unassigned'} | set(next_state['active'])
@@ -124,6 +130,7 @@ class Manager:
         next_state['manual_queue'] = manual_queue.valid(next_state, self.rooms)
         immediate.reset_observations(next_state)
         self.resources.load(next_state)
+        self.usage.load(next_state)
         await self.commit(next_state)
 
     async def commit(self, state):
@@ -156,6 +163,7 @@ class Manager:
         if bus is not None:
             self.room_tag_unsub = bus.async_listen('tag_scanned', self.room_tag_scanned)
         self.resources.start()
+        self.usage.start()
 
     def refresh_door_listener(self):
         """Install the replacement before releasing the old subscription."""
@@ -232,6 +240,7 @@ class Manager:
     async def stop(self):
         self.closing = True
         self.resources.stop()
+        self.usage.stop()
         if self.unsub:
             self.unsub()
             self.unsub = None
@@ -317,6 +326,8 @@ class Manager:
                     mop_sequence.toilet(room)
                     profiles.profile(room)
                     model.separate_intervals(room)
+                    if any(room.get(field) != self.rooms.get(key, {}).get(field) for field in usage.DEFAULTS):
+                        usage.validate(room)
             except ValueError as exc:
                 raise HomeAssistantError('Invalid cleaning profile') from exc
             for key, config in rooms.items():
@@ -470,6 +481,7 @@ class Manager:
                 return
             now = dt_util.utcnow()  # refresh after lock; history may have arrived while waiting
             state = deepcopy(self.state)
+            self.usage.sample(state, now)
             completed_robots = set()
             for robot in list(immediate.interruptions(state)):
                 if only_robot is None or robot == only_robot:
@@ -758,7 +770,9 @@ class Manager:
                 return
             state = deepcopy(self.state)
             state['last_slot'] = now.isoformat(timespec='minutes')
-            model.collect_due(state, self.rooms, utcnow())
+            at = dt_util.utcnow()
+            self.usage.sample(state, at)
+            model.collect_due(state, self.rooms, at.isoformat())
             await self.commit(state)
             await immediate.advance(self, utcnow())
             await self.advance_manual_queue()

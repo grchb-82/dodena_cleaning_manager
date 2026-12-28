@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import slugify
 from .const import DOMAIN, NAME
 from .model import in_flight, separate_intervals
-from . import room_config, capabilities, profiles, room_timing, door_access, room_tags, resource_config as rc
+from . import room_config, capabilities, profiles, room_timing, door_access, room_tags, usage, resource_config as rc
 from .adapters.room_profiles import RoomProfiles, ProfileError, MissingRoomEntity
 from .optimizer import DEFAULT_POLICY, POLICY_LIMITS, integer, policy_for
 
@@ -90,7 +90,7 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         menu = ['add', 'import_area', 'discover']
         if self.rooms:
-            menu.extend(['edit', 'room_timing_select', 'room_door_select', 'remove', 'alternative_room'])
+            menu.extend(['edit', 'room_usage_select', 'room_timing_select', 'room_door_select', 'remove', 'alternative_room'])
         if self.robots:
             menu.extend(['batch_robot', 'resource_robot'])
         return self.async_show_menu(step_id='init', menu_options=menu)
@@ -368,6 +368,75 @@ class RoomOptions(config_entries.OptionsFlowWithReload):
             data_schema=vol.Schema({vol.Required(door_access.FIELD, default=current):
                 selector.EntitySelector(selector.EntitySelectorConfig(
                     domain='binary_sensor', multiple=True))}))
+
+    async def async_step_room_usage_select(self, user_input=None):
+        if user_input is not None:
+            if user_input['room'] not in self.rooms:
+                return await self.async_step_init()
+            self.usage_key = user_input['room']
+            return await self.async_step_room_usage()
+        return self.async_show_form(step_id='room_usage_select', data_schema=vol.Schema({
+            vol.Required('room'): self.room_selector()}))
+
+    async def async_step_room_usage(self, user_input=None):
+        rooms = self.rooms
+        key = self.usage_key
+        if key not in rooms:
+            return await self.async_step_init()
+        room = rooms[key]
+        current = usage.settings(room)
+        errors = {}
+        live = self.current_interval(key)
+        separate = any(separate_intervals(room).values())
+        if user_input is None:
+            self._usage_interval_snapshot = live
+        if user_input is not None:
+            try:
+                values = usage.validate(user_input)
+                registry = er.async_get(self.hass)
+                for entity in usage.sources(values):
+                    entry = registry.async_get(entity)
+                    sensor = self.hass.states.get(entity)
+                    device_class = getattr(sensor, 'attributes', {}).get('device_class')
+                    if (entry is None and sensor is None
+                            or getattr(entry, 'platform', None) == DOMAIN
+                            or device_class not in (None, 'motion', 'occupancy', 'presence')):
+                        raise ValueError('Not a motion or presence sensor')
+                if not separate:
+                    interval = integer(user_input['interval_hours'], 0, 720)
+                    snapshot = getattr(self, '_usage_interval_snapshot', live)
+                    if interval == snapshot:
+                        interval = live
+                    elif live != snapshot and interval != live:
+                        errors['interval_hours'] = 'interval_conflict'
+                        self._usage_interval_snapshot = live
+                    room_config.stage_interval(room, interval, live)
+            except (ValueError, KeyError):
+                errors['base'] = 'invalid_usage'
+            if not errors:
+                for field, value in values.items():
+                    if value == usage.DEFAULTS[field]:
+                        room.pop(field, None)
+                    else:
+                        room[field] = value
+                try:
+                    return await self.save_options(rooms)
+                except HomeAssistantError:
+                    errors['base'] = 'configuration_busy'
+        schema = {
+            vol.Required(field, default=current[field]): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain='binary_sensor', multiple=True))
+            for field in (usage.PIR, usage.RADAR)
+        }
+        schema[vol.Required(usage.SESSION_LIMIT, default=current[usage.SESSION_LIMIT])] = number_selector(1, 100000)
+        schema[vol.Required(usage.MINUTE_LIMIT, default=current[usage.MINUTE_LIMIT])] = number_selector(1, 43200)
+        if not separate:
+            schema[vol.Required('interval_hours', default=live)] = number_selector(0, 720)
+        suggested = dict(user_input or {})
+        if 'interval_hours' in errors:
+            suggested['interval_hours'] = live
+        return self.async_show_form(step_id='room_usage', errors=errors,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), suggested))
 
     async def async_step_room_timing_select(self, user_input=None):
         if user_input is not None:
